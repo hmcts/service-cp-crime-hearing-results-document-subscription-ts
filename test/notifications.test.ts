@@ -1,0 +1,296 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { sign } from '../src/hmac.js';
+import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE } from '../src/servicebus/queues.js';
+import { createTestDatabase, type TestDatabase } from './helpers/db.js';
+import { startStubServer, type StubServer } from './helpers/stub-server.js';
+import { buildTestApp, type TestApp } from './helpers/test-app.js';
+import { unverifiedToken } from './helpers/tokens.js';
+
+const CLIENT_A = '11111111-1111-1111-1111-111111111111';
+const CLIENT_B = '22222222-2222-2222-2222-222222222222';
+const MATERIAL_ID = '6c198796-08bb-4803-b456-fa0c29ca6021';
+const tokenFor = (clientId: string) => `Bearer ${unverifiedToken({ azp: clientId })}`;
+
+const event = {
+  eventId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+  materialId: MATERIAL_ID,
+  hearingId: '7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a',
+  eventType: 'PRISON_COURT_REGISTER_GENERATED',
+  timestamp: '2024-01-15T10:30:00.000+01:00',
+  defendant: {
+    masterDefendantId: '8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111',
+    name: 'John Doe',
+    dateOfBirth: '1990-01-01',
+    custodyEstablishmentDetails: { emailAddress: 'prison@example.com' },
+    cases: [{ urn: 'CT98KRYCAP' }, { urn: 'AB75123123' }],
+  },
+};
+
+let database: TestDatabase;
+let material: StubServer;
+let subscriber: StubServer;
+let t: TestApp;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  material = await startStubServer();
+  subscriber = await startStubServer();
+  material.routes.push((req) => {
+    if (req.url.endsWith(`/${MATERIAL_ID}/metadata`)) {
+      return {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          materialId: MATERIAL_ID,
+          fileName: 'Prison Court Register (1).pdf',
+          mimeType: 'application/pdf',
+        }),
+      };
+    }
+    if (req.url.endsWith(`/${MATERIAL_ID}/content`)) {
+      return { headers: { 'content-type': 'text/uri-list' }, body: `${material.url}/blob/doc.pdf?sig=Abc%2BDef%3D` };
+    }
+    if (req.url === '/blob/doc.pdf?sig=Abc%2BDef%3D')
+      return { headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.4 test' };
+    return undefined;
+  });
+  subscriber.routes.push(() => ({ status: 202 }));
+  t = await buildTestApp(database, { materialUrl: material.url });
+});
+afterAll(async () => {
+  await t.close();
+  await Promise.all([material.close(), subscriber.close()]);
+  await database.drop();
+});
+beforeEach(() => {
+  t.queue.messages.length = 0;
+  material.requests.length = 0;
+  subscriber.requests.length = 0;
+});
+
+const postNotification = (body: unknown, headers: Record<string, string> = {}) =>
+  t.app.inject({
+    method: 'POST',
+    url: '/notifications',
+    headers: { 'content-type': 'application/json', ...headers },
+    payload: JSON.stringify(body),
+  });
+
+async function subscribe(clientId: string, callbackUrl: string, eventTypes = [event.eventType]) {
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/client-subscriptions',
+    headers: { authorization: tokenFor(clientId), 'content-type': 'application/json' },
+    payload: { notificationEndpoint: { callbackUrl }, eventTypes },
+  });
+  return res.json<{ clientSubscriptionId: string; hmac: { keyId: string; secret: string } }>();
+}
+
+describe('POST /notifications', () => {
+  it('needs no token, queues the event as the Java service writes it and answers 202', async () => {
+    const correlationId = '0b9a3c1e-6c55-4e8a-9d1e-222222222222';
+    const res = await postNotification(event, { 'x-correlation-id': correlationId });
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toBe('');
+    expect(res.headers['x-correlation-id']).toBe(correlationId);
+
+    expect(t.queue.messages).toHaveLength(1);
+    const [queued] = t.queue.messages;
+    expect(queued).toMatchObject({ queueName: NOTIFICATIONS_INBOUND_QUEUE, targetUrl: null, failureCount: 0 });
+    // Jackson 2 order, nulls omitted, timestamp normalised to UTC, payload defaulting to {}.
+    expect(queued!.message).toBe(
+      JSON.stringify({
+        eventType: 'PRISON_COURT_REGISTER_GENERATED',
+        eventId: event.eventId,
+        hearingId: event.hearingId,
+        materialId: MATERIAL_ID,
+        timestamp: '2024-01-15T09:30:00Z',
+        defendant: event.defendant,
+        payload: {},
+      }),
+    );
+  });
+
+  it('accepts but drops an unknown event type', async () => {
+    const res = await postNotification({ ...event, eventType: 'NOT_A_TYPE' });
+    expect(res.statusCode).toBe(202);
+    expect(t.queue.messages).toEqual([]);
+  });
+
+  it('rejects a payload that is Jackson JsonNode introspection metadata', async () => {
+    const res = await postNotification({
+      ...event,
+      payload: { nodeType: 'OBJECT', containerNode: true, object: true },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toBe('');
+  });
+
+  it('lists missing required fields', async () => {
+    const res = await postNotification({ eventType: 'WEE_Remand' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ message: string }>().message.split('; ').sort()).toEqual([
+      'defendant must not be null',
+      'eventId must not be null',
+      'hearingId must not be null',
+      'materialId must not be null',
+      'timestamp must not be null',
+    ]);
+  });
+
+  it.each([
+    [{ ...event, eventId: 'abc' }, 'java.util.UUID'],
+    [{ ...event, timestamp: '2024-01-15' }, 'java.time.Instant'],
+    [{ ...event, defendant: { ...event.defendant, dateOfBirth: '1990-13-01' } }, 'java.time.LocalDate'],
+  ])('rejects a value Jackson cannot bind: %#', async (body, type) => {
+    const res = await postNotification(body);
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ message: string }>().message).toContain(
+      `JSON parse error: Cannot deserialize value of type \`${type}\``,
+    );
+  });
+
+  it('validates nested fields', async () => {
+    const res = await postNotification({
+      ...event,
+      defendant: { ...event.defendant, custodyEstablishmentDetails: { emailAddress: 'not an email' }, cases: [{}] },
+    });
+    expect(res.json<{ message: string }>().message.split('; ').sort()).toEqual([
+      'defendant.cases[0].urn must not be null',
+      'defendant.custodyEstablishmentDetails.emailAddress must be a well-formed email address',
+    ]);
+  });
+
+  it('returns 500 when the queue is unavailable', async () => {
+    t.queue.failWith = new Error('service bus down');
+    try {
+      const res = await postNotification(event);
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({ error: 'internal_error', message: 'service bus down' });
+    } finally {
+      t.queue.failWith = undefined;
+    }
+  });
+});
+
+describe('inbound and outbound processing', () => {
+  it('maps the document, signs one notification per subscriber and delivers it as signed', async () => {
+    const subA = await subscribe(CLIENT_A, `${subscriber.url.replace('http', 'https')}/a`);
+    await subscribe(CLIENT_B, 'https://example.com/placeholder');
+    // Stub secret store: one secret shared by every key, as in the Java stub.
+    const secret = Buffer.from((await t.secrets.getSecret(subA.hmac.keyId))!, 'base64');
+
+    await postNotification(event);
+    const inbound = t.queue.messages.shift()!;
+    await t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message);
+
+    // Material metadata was fetched with the CJSCPPUID header, and a document mapping stored.
+    expect(material.requests[0]!.headers.cjscppuid).toBe('00000000-0000-0000-0000-000000000000');
+    const [mapping] = await database.db.selectFrom('document_mapping').selectAll().execute();
+    expect(mapping).toMatchObject({ material_id: MATERIAL_ID, event_type_id: 1 });
+
+    // The example.com subscriber is skipped; the other gets one outbound message.
+    expect(t.queue.messages).toHaveLength(1);
+    const outbound = t.queue.messages[0]!;
+    expect(outbound.queueName).toBe(NOTIFICATIONS_OUTBOUND_QUEUE);
+    expect(outbound.targetUrl).toBe(`${subscriber.url.replace('http', 'https')}/a`);
+    const wrapper = JSON.parse(outbound.message) as { keyId: string; signature: string; payload: object };
+    expect(Object.keys(wrapper)).toEqual(['keyId', 'signature', 'payload']);
+    const payloadJson = JSON.stringify(wrapper.payload);
+    expect(payloadJson).toBe(
+      JSON.stringify({
+        eventType: event.eventType,
+        hearingId: event.hearingId,
+        masterDefendantId: event.defendant.masterDefendantId,
+        documentId: mapping!.document_id,
+        documentGeneratedTimestamp: '2024-01-15T09:30:00Z',
+        cases: [{ urn: 'CT98KRYCAP' }, { urn: 'AB75123123' }],
+        prisonEmailAddress: 'prison@example.com',
+      }),
+    );
+    expect(wrapper.signature).toBe(sign(secret, payloadJson));
+
+    // Outbound stage: POSTs the exact signed bytes with the key id and signature headers.
+    await t.notifications.handleMessage(outbound.queueName, `${subscriber.url}/a`, outbound.message);
+    const [callback] = subscriber.requests;
+    expect(callback!.method).toBe('POST');
+    expect(callback!.headers['content-type']).toBe('application/json');
+    expect(callback!.headers.accept).toBe('text/plain, application/json, application/*+json, */*');
+    expect(callback!.headers['x-key-id']).toBe(subA.hmac.keyId);
+    expect(callback!.headers['x-signature']).toBe(wrapper.signature);
+    expect(callback!.body).toBe(payloadJson);
+  });
+
+  it('fails the inbound stage while Material has no document yet, so the queue retries', async () => {
+    await postNotification({ ...event, materialId: '00000000-0000-0000-0000-00000000dead' });
+    const inbound = t.queue.messages.shift()!;
+    await expect(t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message)).rejects.toThrow(
+      /^404 Not Found/,
+    );
+  });
+
+  it('fails an event without custody details, as the Java mapper does', async () => {
+    await subscribe('33333333-3333-3333-3333-333333333333', 'https://subscriber.example.org/x');
+    const { custodyEstablishmentDetails: _omitted, ...defendant } = event.defendant;
+    await postNotification({ ...event, defendant });
+    const inbound = t.queue.messages.shift()!;
+    await expect(t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message)).rejects.toThrow(
+      'custodyEstablishmentDetails',
+    );
+  });
+});
+
+describe('GET /client-subscriptions/{id}/documents/{documentId}', () => {
+  it('streams the PDF to a subscriber of the document’s event type', async () => {
+    const clientId = '44444444-4444-4444-4444-444444444444';
+    const sub = await subscribe(clientId, 'https://subscriber.example.org/docs');
+    await postNotification(event);
+    const inbound = t.queue.messages.shift()!;
+    await t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message);
+    const outbound = JSON.parse(t.queue.messages.at(-1)!.message) as { payload: { documentId: string } };
+    const documentId = outbound.payload.documentId;
+
+    const res = await t.app.inject({
+      url: `/client-subscriptions/${sub.clientSubscriptionId}/documents/${documentId}`,
+      headers: { authorization: tokenFor(clientId) },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe('attachment; filename="Prison Court Register %281%29.pdf"');
+    expect(res.body).toBe('%PDF-1.4 test');
+  });
+
+  it('refuses a subscription that is not the caller’s, and an unknown document', async () => {
+    const clientId = '55555555-5555-5555-5555-555555555555';
+    const sub = await subscribe(clientId, 'https://subscriber.example.org/docs', ['WEE_Remand']);
+    const other = await t.app.inject({
+      url: `/client-subscriptions/${sub.clientSubscriptionId}/documents/${MATERIAL_ID}`,
+      headers: { authorization: tokenFor(CLIENT_B) },
+    });
+    expect(other.statusCode).toBe(403);
+    expect(other.json()).toEqual({
+      error: 'invalid_request',
+      message: 'Access denied: subscription does not belong to this client',
+    });
+
+    const missing = await t.app.inject({
+      url: `/client-subscriptions/${sub.clientSubscriptionId}/documents/${MATERIAL_ID}`,
+      headers: { authorization: tokenFor(clientId) },
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toEqual({ error: 'invalid_request', message: `Document not found: ${MATERIAL_ID}` });
+  });
+
+  it('refuses a document of an event type the subscription does not cover', async () => {
+    const clientId = '66666666-6666-6666-6666-666666666666';
+    const sub = await subscribe(clientId, 'https://subscriber.example.org/docs', ['WEE_Remand']);
+    const [mapping] = await database.db.selectFrom('document_mapping').select('document_id').execute();
+    const res = await t.app.inject({
+      url: `/client-subscriptions/${sub.clientSubscriptionId}/documents/${mapping!.document_id}`,
+      headers: { authorization: tokenFor(clientId) },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json<{ message: string }>().message).toBe(
+      'Access denied: subscription does not have access to this document',
+    );
+  });
+});

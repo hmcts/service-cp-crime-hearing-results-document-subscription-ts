@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+*.log
+.env
+.DS_Store
+stack/certs
+scripts/wrk/.run.lua
+!bench-results/**/*.log

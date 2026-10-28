@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+docker rm -f hrds-db hrds-sqledge hrds-servicebus hrds-wiremock hrds-artemis >/dev/null 2>&1 || true
+docker network rm hrds >/dev/null 2>&1 || true

@@ -1,0 +1,3 @@
+impl,scenario,req_per_sec,p50_ms,p90_ms,p99_ms,non2xx,socket_errors,peak_mib
+java,health,9377,2.43,66.25,87.97,0,0,473.0
+java,event-types,260,2.38,98.48,193.03,0,4049,511.6

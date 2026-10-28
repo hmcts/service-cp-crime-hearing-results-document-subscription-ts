@@ -1,0 +1,8 @@
+java,1,4824,364.1
+java,2,4832,364.7
+java,3,4867,365.4
+java,4,4880,369.7
+java,5,4607,367.2
+java,health,28788,0.86,42.99,61.56,0,0,463.2
+unable to resolve bench-app:4550 Name does not resolve
+Error response from daemon: No such container: bench-app

@@ -1,0 +1,16 @@
+impl,run,startup_ms,idle_mib
+java,1,8387,364.3
+java,2,8578,363.1
+java,3,8398,365.6
+java,4,8170,364.2
+java,5,8319,365.5
+java-fixed,1,8374,373.3
+java-fixed,2,8657,376.4
+java-fixed,3,8596,375.7
+java-fixed,4,8669,374.4
+java-fixed,5,8613,380.6
+ts,1,588,52.0
+ts,2,594,52.3
+ts,3,601,52.2
+ts,4,602,52.2
+ts,5,613,52.2

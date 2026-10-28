@@ -1,0 +1,221 @@
+import { randomUUID } from 'node:crypto';
+import { connect as tlsConnect, type ConnectionOptions as TlsOptions } from 'node:tls';
+// rhea is CommonJS and exports a default container rather than named functions.
+import rhea, { type Connection, type ConnectionOptions, type EventContext, type Sender } from 'rhea';
+import type { AuditConfig } from '../config.js';
+import type { Logger } from '../logger.js';
+import { instantString } from '../time.js';
+import { UUID_PATTERN } from '../validation.js';
+
+// Port of the HMCTS cp-audit-springboot-annotations library (AuditFilter, AuditPayloadGenerationService,
+// AuditSenderService): every audited request produces a REQUEST and a RESPONSE message on the
+// Artemis topic jms.topic.auditing.event, with the same JSON envelope and CPPNAME property.
+//
+// The Java library speaks Artemis Core over JMS. There is no Core client for Node, so this uses
+// AMQP 1.0 (rhea), which Artemis accepts on the same port (61616) by default. Consumers see the same
+// address, body and properties either way.
+
+export const AUDIT_EVENT_NAME = 'audit.events.audit-recorded';
+const AUDIT_TOPIC = 'jms.topic.auditing.event';
+const PORT = 61616;
+// Close to the library's connection URL: retry forever from 2 s, backing off to 30 s (rhea doubles
+// the delay where the Core client multiplies it by 1.5).
+const RETRY_INTERVAL_MS = 2_000;
+const MAX_RETRY_INTERVAL_MS = 30_000;
+const CALL_TIMEOUT_MS = 15_000;
+
+// The @AuditDetail annotation.
+export interface AuditDetail {
+  eventName: string;
+  action?: string;
+  pathParams?: string[];
+  origin?: string;
+  component?: string;
+}
+
+export type AuditEventType = 'REQUEST' | 'RESPONSE';
+
+export interface AuditRequestInfo {
+  correlationId: string;
+  // CJSCPPUID header, if any.
+  userId: string | undefined;
+  clientId: string | undefined;
+  pathParams: Record<string, string>;
+}
+
+// The wire format, field order included, checked against messages the Java service sent (Jackson
+// writes nulls here: the library's ObjectMapper has no NON_NULL inclusion).
+export function buildAuditMessage(
+  detail: AuditDetail,
+  info: AuditRequestInfo,
+  metadataId: string,
+  eventType: AuditEventType,
+  responseStatus: number | null,
+  now = new Date(),
+) {
+  const timestamp = instantString(now);
+  const pathParams: Record<string, string> = {};
+  for (const name of detail.pathParams ?? []) {
+    const value = info.pathParams[name];
+    if (value !== undefined && UUID_PATTERN.test(value)) pathParams[name] = value.toLowerCase();
+  }
+  // Jackson puts the @JsonProperty-renamed _metadata after the other fields.
+  return {
+    origin: detail.origin ?? 'hearing-results-document',
+    component: detail.component ?? 'QUERY_API',
+    timestamp,
+    content: {
+      eventName: detail.eventName,
+      eventType,
+      action: detail.action ?? 'View',
+      clientId: uuidOrNull(info.clientId),
+      materialId: null,
+      caseId: null,
+      hearingId: null,
+      courtDocumentId: null,
+      correlationId: info.correlationId,
+      responseStatus,
+      pathParams,
+    },
+    _metadata: { id: metadataId, name: AUDIT_EVENT_NAME, createdAt: timestamp, context: { user: info.userId ?? null } },
+  };
+}
+
+export interface AuditSender {
+  send(message: object): Promise<void>;
+  close(): Promise<void>;
+}
+
+// Holds one AMQP connection with failover between the configured brokers and sends each message
+// durably, waiting for the broker to accept it (the JmsTemplate send is synchronous too).
+export class ArtemisAuditSender implements AuditSender {
+  private readonly connection: Connection;
+  private sender?: Sender;
+  private readonly pending = new Map<string, { resolve: () => void; reject: (err: Error) => void }>();
+  private readonly waiting = new Map<string, string>();
+
+  constructor(config: AuditConfig, log: Logger, tls: TlsOptions = {}) {
+    let attempt = 0;
+    const options: ConnectionOptions = {
+      ...tlsOptions(config.hosts[0]!, tls),
+      // Alternates between the brokers on each reconnect. rhea expects { connect, host, port, options }.
+      connection_details: () => {
+        const host = config.hosts[attempt++ % config.hosts.length]!;
+        return {
+          host,
+          port: PORT,
+          options: tlsOptions(host, tls),
+          connect: (port: number, hostname: string, socketOptions: TlsOptions, callback: () => void) =>
+            tlsConnect(port, hostname, socketOptions, callback),
+        };
+      },
+      reconnect: true,
+      initial_reconnect_delay: RETRY_INTERVAL_MS,
+      max_reconnect_delay: MAX_RETRY_INTERVAL_MS,
+      idle_time_out: 60_000,
+    };
+    this.connection = rhea.create_container().connect(options);
+
+    this.connection.on('connection_open', () => {
+      log.info(`Audit Artemis connection open: hosts=${config.hosts.join(',')}`);
+      this.sender = this.connection.open_sender({ target: { address: AUDIT_TOPIC, capabilities: ['topic'] } });
+    });
+    this.connection.on('disconnected', (context: EventContext) => {
+      this.sender = undefined;
+      log.warn(`Audit Artemis disconnected: ${String(context.error ?? 'connection lost')}`);
+      this.failPending(new Error(`Audit broker disconnected: ${String(context.error ?? 'connection lost')}`));
+    });
+    this.connection.on('sendable', () => this.flushWaiting());
+    this.connection.on('accepted', (context: EventContext) => this.settle(context, undefined));
+    this.connection.on('rejected', (context: EventContext) =>
+      this.settle(context, new Error('Audit message rejected')),
+    );
+    this.connection.on('released', (context: EventContext) =>
+      this.settle(context, new Error('Audit message released')),
+    );
+  }
+
+  // Sends durably and resolves once the broker accepts the message. While the link is not ready
+  // (starting up, reconnecting) the send waits, bounded by the call timeout, as a blocking JMS send would.
+  send(message: object): Promise<void> {
+    const tag = randomUUID();
+    const body = JSON.stringify(message);
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(tag);
+        this.waiting.delete(tag);
+        reject(new Error('Audit send timed out'));
+      }, CALL_TIMEOUT_MS);
+      this.pending.set(tag, {
+        resolve: () => (clearTimeout(timer), resolve()),
+        reject: (err) => (clearTimeout(timer), reject(err)),
+      });
+      this.waiting.set(tag, body);
+      this.flushWaiting();
+    });
+  }
+
+  private flushWaiting(): void {
+    for (const [tag, body] of this.waiting) {
+      if (!this.sender?.sendable()) return;
+      this.waiting.delete(tag);
+      // The JMS template sets CPPNAME, the selector consumers subscribe on, from the envelope name.
+      this.sender.send({ body, durable: true, application_properties: { CPPNAME: AUDIT_EVENT_NAME } }, tag);
+    }
+  }
+
+  close(): Promise<void> {
+    return new Promise((resolve) => {
+      if (!this.connection.is_open()) return resolve();
+      this.connection.once('connection_close', () => resolve());
+      this.connection.close();
+    });
+  }
+
+  private settle(context: EventContext, err: Error | undefined): void {
+    const tag = context.delivery?.tag ? String(context.delivery.tag) : undefined;
+    const entry = tag ? this.pending.get(tag) : undefined;
+    if (!entry || !tag) return;
+    this.pending.delete(tag);
+    if (err) entry.reject(err);
+    else entry.resolve();
+  }
+
+  // Messages already handed to the broker when the connection drops are failed; ones still
+  // waiting for the link stay queued for the reconnect.
+  private failPending(err: Error): void {
+    for (const [tag, entry] of this.pending) {
+      if (this.waiting.has(tag)) continue;
+      entry.reject(err);
+      this.pending.delete(tag);
+    }
+  }
+}
+
+function uuidOrNull(value: string | undefined): string | null {
+  return value !== undefined && UUID_PATTERN.test(value) ? value.toLowerCase() : null;
+}
+
+// ArtemisConnectivityChecker: an hourly probe of each broker, logged.
+export function checkBrokerConnectivity(host: string, tls: TlsOptions = {}): Promise<boolean> {
+  return new Promise((resolve) => {
+    const connection = rhea.create_container().connect({ ...tlsOptions(host, tls), reconnect: false });
+    const timer = setTimeout(() => finish(false), 5_000);
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      connection.removeAllListeners();
+      connection.on('error', () => undefined);
+      if (connection.is_open()) connection.close();
+      resolve(ok);
+    };
+    connection.once('connection_open', () => finish(true));
+    connection.once('disconnected', () => finish(false));
+    connection.once('connection_error', () => finish(false));
+  });
+}
+
+// The library connects with sslEnabled=true&verifyHost=false: TLS with the certificate chain checked
+// (against the default trust store, or NODE_EXTRA_CA_CERTS here) but not the host name.
+function tlsOptions(host: string, tls: TlsOptions) {
+  return { host, port: PORT, transport: 'tls' as const, checkServerIdentity: () => undefined, ...tls };
+}

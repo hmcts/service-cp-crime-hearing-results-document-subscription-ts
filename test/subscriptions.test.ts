@@ -1,0 +1,321 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { buildAuditMessage } from '../src/audit/audit.js';
+import { createTestDatabase, type TestDatabase } from './helpers/db.js';
+import { buildTestApp, type TestApp } from './helpers/test-app.js';
+import { unverifiedToken } from './helpers/tokens.js';
+
+const CLIENT_A = '11111111-1111-1111-1111-111111111111';
+const CLIENT_B = '22222222-2222-2222-2222-222222222222';
+const tokenFor = (clientId: string) => `Bearer ${unverifiedToken({ azp: clientId })}`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const validRequest = {
+  notificationEndpoint: { callbackUrl: 'https://client.example.org/events' },
+  eventTypes: ['WEE_Remand', 'PRISON_COURT_REGISTER_GENERATED'],
+};
+
+let database: TestDatabase;
+let t: TestApp;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  t = await buildTestApp(database);
+});
+afterAll(async () => {
+  await t.close();
+  await database.drop();
+});
+beforeEach(async () => {
+  await database.db.deleteFrom('client_hmac').execute();
+  await database.db.deleteFrom('client_events').execute();
+  await database.db.deleteFrom('client').execute();
+  t.audit.messages.length = 0;
+});
+
+const create = (body: unknown = validRequest, clientId = CLIENT_A) =>
+  t.app.inject({
+    method: 'POST',
+    url: '/client-subscriptions',
+    headers: { authorization: tokenFor(clientId), 'content-type': 'application/json' },
+    payload: JSON.stringify(body),
+  });
+
+const errorOf = (body: string) => JSON.parse(body) as { error: string; message: string };
+
+describe('GET /event-types', () => {
+  it('lists the 41 seeded event types in id order, fields alphabetical', async () => {
+    const res = await t.app.inject({ url: '/event-types', headers: { authorization: tokenFor(CLIENT_A) } });
+    expect(res.statusCode).toBe(200);
+    const { events } = res.json<{ events: Record<string, string>[] }>();
+    expect(events).toHaveLength(41);
+    expect(events[0]).toEqual({
+      category: 'REGISTER',
+      displayName: 'Prison court register',
+      eventName: 'PRISON_COURT_REGISTER_GENERATED',
+    });
+    expect(Object.keys(events[0]!)).toEqual(['category', 'displayName', 'eventName']);
+    // V1.008's corrected display name.
+    expect(events[16]!.displayName).toBe('Custody Warrant on Extradition - Category 2 Territory');
+  });
+});
+
+describe('POST /client-subscriptions', () => {
+  it('creates a subscription and returns the HMAC secret once', async () => {
+    const res = await create();
+    expect(res.statusCode).toBe(201);
+    const body = res.json<Record<string, unknown> & { hmac: { keyId: string; secret: string } }>();
+    expect(Object.keys(body)).toEqual([
+      'clientSubscriptionId',
+      'createdAt',
+      'eventTypes',
+      'hmac',
+      'notificationEndpoint',
+      'updatedAt',
+    ]);
+    expect(body.clientSubscriptionId).toMatch(UUID);
+    expect(body.eventTypes).toEqual(['PRISON_COURT_REGISTER_GENERATED', 'WEE_Remand']);
+    expect(body.notificationEndpoint).toEqual({ callbackUrl: 'https://client.example.org/events' });
+    expect(body.hmac.keyId).toMatch(/^kid-v1-[0-9a-f-]{36}$/);
+    expect(Buffer.from(body.hmac.secret, 'base64')).toHaveLength(32);
+    expect(await t.secrets.getSecret(body.hmac.keyId)).toBe(body.hmac.secret);
+
+    const rows = await database.db.selectFrom('client_events').selectAll().execute();
+    expect(rows).toHaveLength(2);
+  });
+
+  it('rejects a second subscription for the same client with 409', async () => {
+    const first = (await create()).json<{ clientSubscriptionId: string }>();
+    const res = await create();
+    expect(res.statusCode).toBe(409);
+    expect(errorOf(res.body)).toEqual({
+      error: 'invalid_request',
+      message: `subscription already exist with ${first.clientSubscriptionId}`,
+    });
+  });
+
+  it.each([
+    [{ eventTypes: ['WEE_Remand'] }, 'notificationEndpoint is required'],
+    [
+      { ...validRequest, notificationEndpoint: { callbackUrl: 'http://insecure' } },
+      'notificationEndpoint.callbackUrl must be a valid HTTPS URL',
+    ],
+    [{ ...validRequest, notificationEndpoint: {} }, 'notificationEndpoint.callbackUrl must be a valid HTTPS URL'],
+    [{ ...validRequest, eventTypes: [] }, 'eventTypes must contain at least one value'],
+    [{ notificationEndpoint: validRequest.notificationEndpoint }, 'eventTypes must contain at least one value'],
+    [{ ...validRequest, eventTypes: null }, 'eventTypes must not be null'],
+  ])('validates %j', async (body, message) => {
+    const res = await create(body);
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body)).toEqual({ error: 'invalid_request', message });
+  });
+
+  it('lists every field error', async () => {
+    const res = await create({ notificationEndpoint: { callbackUrl: 'ftp://x' }, eventTypes: [] });
+    expect(errorOf(res.body).message.split('; ').sort()).toEqual([
+      'eventTypes must contain at least one value',
+      'notificationEndpoint.callbackUrl must be a valid HTTPS URL',
+    ]);
+  });
+
+  it('rejects unknown event types, listed in sorted order', async () => {
+    const res = await create({ ...validRequest, eventTypes: ['ZZZ', 'WEE_Remand', 'AAA'] });
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).message).toBe('Invalid event type(s): AAA, ZZZ');
+  });
+
+  it('answers malformed JSON, a missing body and a wrong content type like Spring', async () => {
+    const malformed = await t.app.inject({
+      method: 'POST',
+      url: '/client-subscriptions',
+      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
+      payload: '{oops',
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(errorOf(malformed.body).message).toMatch(/^JSON parse error: /);
+
+    const missing = await t.app.inject({
+      method: 'POST',
+      url: '/client-subscriptions',
+      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(errorOf(missing.body).message).toMatch(/^Required request body is missing/);
+
+    const text = await t.app.inject({
+      method: 'POST',
+      url: '/client-subscriptions',
+      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'text/plain' },
+      payload: 'x',
+    });
+    expect(text.statusCode).toBe(415);
+    expect(errorOf(text.body)).toEqual({
+      error: 'unsupported_media_type',
+      message: "Content-Type 'text/plain' is not supported",
+    });
+  });
+});
+
+describe('GET, PUT and DELETE /client-subscriptions/{id}', () => {
+  it('reads a subscription without the secret', async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    const res = await t.app.inject({
+      url: `/client-subscriptions/${created.clientSubscriptionId}`,
+      headers: { authorization: tokenFor(CLIENT_A) },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<Record<string, unknown>>();
+    expect(body.hmac).toBeUndefined();
+    expect(body.eventTypes).toEqual(['PRISON_COURT_REGISTER_GENERATED', 'WEE_Remand']);
+  });
+
+  it("returns 404 for another client's subscription", async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    const res = await t.app.inject({
+      url: `/client-subscriptions/${created.clientSubscriptionId}`,
+      headers: { authorization: tokenFor(CLIENT_B) },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(errorOf(res.body)).toEqual({
+      error: 'not_found',
+      message: 'Client not found for the provided clientId and subscriptionId',
+    });
+  });
+
+  it('rejects a malformed id with Spring’s conversion message', async () => {
+    const res = await t.app.inject({
+      url: '/client-subscriptions/abc',
+      headers: { authorization: tokenFor(CLIENT_A) },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).message).toBe(
+      "Method parameter 'clientSubscriptionId': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: abc",
+    );
+  });
+
+  it('replaces the callback URL and event types', async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string; createdAt: string }>();
+    const res = await t.app.inject({
+      method: 'PUT',
+      url: `/client-subscriptions/${created.clientSubscriptionId}`,
+      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
+      payload: {
+        notificationEndpoint: { callbackUrl: 'https://client.example.org/v2' },
+        eventTypes: ['WEE_Detention'],
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<Record<string, unknown>>();
+    expect(body).toMatchObject({
+      clientSubscriptionId: created.clientSubscriptionId,
+      createdAt: created.createdAt,
+      eventTypes: ['WEE_Detention'],
+      notificationEndpoint: { callbackUrl: 'https://client.example.org/v2' },
+    });
+    const events = await database.db.selectFrom('client_events').select('event_type_id').execute();
+    expect(events).toEqual([{ event_type_id: 39 }]);
+  });
+
+  it('deletes a subscription and everything attached to it', async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    const url = `/client-subscriptions/${created.clientSubscriptionId}`;
+    const res = await t.app.inject({ method: 'DELETE', url, headers: { authorization: tokenFor(CLIENT_A) } });
+    expect(res.statusCode).toBe(204);
+    expect(await database.db.selectFrom('client_hmac').selectAll().execute()).toEqual([]);
+    const again = await t.app.inject({ url, headers: { authorization: tokenFor(CLIENT_A) } });
+    expect(again.statusCode).toBe(404);
+  });
+});
+
+describe('POST /client-subscriptions/{id}/secret/rotate', () => {
+  it('issues a new secret for the current key id', async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string; hmac: { keyId: string; secret: string } }>();
+    const res = await t.app.inject({
+      method: 'POST',
+      url: `/client-subscriptions/${created.clientSubscriptionId}/secret/rotate`,
+      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
+      payload: { keyId: created.hmac.keyId },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<{ keyId: string; secret: string }>();
+    expect(body.keyId).toBe(created.hmac.keyId);
+    expect(body.secret).not.toBe(created.hmac.secret);
+    expect(await t.secrets.getSecret(body.keyId)).toBe(body.secret);
+  });
+
+  it('returns 404 for a key id that is not the current one, and 400 without one', async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    const url = `/client-subscriptions/${created.clientSubscriptionId}/secret/rotate`;
+    const headers = { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' };
+    const wrong = await t.app.inject({ method: 'POST', url, headers, payload: { keyId: 'kid-v1-other' } });
+    expect(wrong.statusCode).toBe(404);
+    expect(errorOf(wrong.body)).toEqual({
+      error: 'not_found',
+      message: 'Provided keyId does not match the current key for this subscription',
+    });
+    const missing = await t.app.inject({ method: 'POST', url, headers, payload: {} });
+    expect(missing.statusCode).toBe(400);
+    expect(errorOf(missing.body).message).toBe('keyId must not be null');
+  });
+});
+
+describe('auditing', () => {
+  it('sends a REQUEST and a RESPONSE message for an audited operation', async () => {
+    const correlationId = 'b5c0ad7e-4b4f-4d5f-9d6a-111111111111';
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    t.audit.messages.length = 0;
+    await t.app.inject({
+      url: `/client-subscriptions/${created.clientSubscriptionId}`,
+      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': correlationId, cjscppuid: 'user-1' },
+    });
+    expect(t.audit.messages).toHaveLength(2);
+    type AuditMessage = ReturnType<typeof buildAuditMessage>;
+    const [request, response] = t.audit.messages as unknown as [AuditMessage, AuditMessage];
+    expect(Object.keys(request)).toEqual(['origin', 'component', 'timestamp', 'content', '_metadata']);
+    expect(request._metadata).toMatchObject({ name: 'audit.events.audit-recorded', context: { user: 'user-1' } });
+    expect(request._metadata.id).toBe(response._metadata.id);
+    expect(request.content).toEqual({
+      eventName: 'hrds.get-client-subscription',
+      eventType: 'REQUEST',
+      action: 'View',
+      clientId: CLIENT_A,
+      materialId: null,
+      caseId: null,
+      hearingId: null,
+      courtDocumentId: null,
+      correlationId,
+      responseStatus: null,
+      pathParams: { clientSubscriptionId: created.clientSubscriptionId },
+    });
+    expect(response.content).toMatchObject({ eventType: 'RESPONSE', responseStatus: 200 });
+  });
+
+  it('refuses an invalid correlation id on an audited route with 403', async () => {
+    const res = await t.app.inject({
+      url: '/event-types',
+      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': 'not-a-uuid' },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.headers['content-type']).toMatch(/^text\/plain/);
+    expect(res.body).toBe('X-Correlation-Id is not a valid UUID');
+    expect(t.audit.messages).toEqual([]);
+  });
+
+  it('refuses the unannotated hearing-events route, as the audit library does', async () => {
+    const res = await t.app.inject({
+      url: `/client-subscriptions/${CLIENT_A}/hearing-events/${CLIENT_B}`,
+      headers: { authorization: tokenFor(CLIENT_A) },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toBe('No @AuditDetail annotation on handler');
+  });
+
+  it('still serves the request when the broker is down, unless block-on-failure is set', async () => {
+    t.audit.failAfter = 0;
+    try {
+      const res = await t.app.inject({ url: '/event-types', headers: { authorization: tokenFor(CLIENT_A) } });
+      expect(res.statusCode).toBe(200);
+    } finally {
+      t.audit.failAfter = Infinity;
+    }
+  });
+});

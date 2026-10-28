@@ -1,0 +1,32 @@
+java,1,8387,364.3
+java,2,8578,363.1
+java,3,8398,365.6
+java,4,8170,364.2
+java,5,8319,365.5
+java,health,9547,2.33,66.43,87.13,0,0,476.4
+java,event-types,2245,16.75,89.24,180.32,0,0,524.2
+java,get-subscription,2828,8.7,71.33,87.46,0,0,539.0
+java,create,1653,15.44,80.43,96.09,0,0,559.1
+EOF
+NOTICE:  database "bench_java_fixed" does not exist, skipping
+java-fixed,1,8374,373.3
+java-fixed,2,8657,376.4
+java-fixed,3,8596,375.7
+java-fixed,4,8669,374.4
+java-fixed,5,8613,380.6
+java-fixed,health,8260,2.75,68.14,89.84,0,0,482.0
+java-fixed,event-types,2230,16.79,88.97,179.1,0,0,525.6
+java-fixed,get-subscription,2872,8.6,70.85,87.48,0,0,537.6
+java-fixed,create,1670,15.29,80.08,95.82,0,0,562.7
+EOF
+ts,1,588,52.0
+ts,2,594,52.3
+ts,3,601,52.2
+ts,4,602,52.2
+ts,5,613,52.2
+ts,health,24824,1.86,2.12,4.35,0,0,63.4
+ts,event-types,6281,6.21,17.15,38.1,0,0,73.2
+ts,get-subscription,4000,10.17,19.44,43.56,0,0,72.4
+ts,create,2278,18.35,27.58,51.53,0,0,73.9
+EOF
+Results in bench-results/20261027-cpu1

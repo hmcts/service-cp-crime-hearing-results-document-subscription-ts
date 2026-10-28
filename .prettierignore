@@ -1,0 +1,9 @@
+dist
+coverage
+bench-results
+src/generated
+package-lock.json
+openapi
+db/migration
+*.md
+stack/wiremock

@@ -1,0 +1,109 @@
+# service-cp-crime-hearing-results-document-subscription (TypeScript)
+
+A TypeScript port of the Common Platform Java service that lets consumers subscribe to hearing
+result documents (for example prison court registers). It implements the same API contract
+(`api-cp-crime-hearing-results-document-subscription` 2.0.14, in `openapi/`), uses the same
+Postgres schema and Flyway migrations, the same Service Bus queues and message formats, the same
+HMAC-signed callbacks and the same audit messages to Artemis, so either service can take over from
+the other on the same database and queues.
+
+Node 22, Fastify 5, Kysely + pg, `@azure/service-bus`, `@azure/keyvault-secrets`, jose, rhea, croner,
+prom-client, pino. Tests with Vitest against a real Postgres.
+
+## Running
+
+```sh
+npm ci
+stack/up.sh                # Postgres :5433, Service Bus emulator, WireMock :8081/:8443, Artemis (TLS) :61616
+npm run dev                # watch mode on :4550
+npm test                   # needs the stack's Postgres; TEST_ARTEMIS_HOST=localhost and TEST_SERVICE_BUS=1
+                           # add the Artemis and Service Bus emulator tests
+docker build -t hrds-ts .
+stack/run-ts.sh            # the image on :4552 against the stack; stack/run-java.sh runs a Java image on :4551
+```
+
+The stack uses `docker run` (no Compose). The Service Bus emulator needs SQL Edge, an amd64 image:
+on an arm64 Mac start Colima with `--vz-rosetta`. Postgres listens on 5433 so it does not clash
+with a local 5432.
+
+## Configuration
+
+The same environment variables and defaults as the Java service (`application.yaml`), for example
+`DATASOURCE_URL` (a JDBC URL, converted), `AZURE_SERVICE_BUS_URI` / `AZURE_SERVICE_BUS_ADMIN_URI`,
+`MATERIAL_CLIENT_URL`, `AUTH_MODE` (`OFF` / `OBSERVE` / `ENFORCE`), `AUTH_TENANT_ID`, `AUTH_AUDIENCE`,
+`AZURE_VAULT_ENABLED`, `ARTEMIS_HOST_PRIMARY`, `AUDIT_ENABLED`, the purge crons and
+`SERVICE_BUS_RETRY_DURATIONS`. Invalid configuration fails at startup, including `AUTH_MODE=OFF` or
+`OBSERVE` in DEV, STE, SIT, PRP or PRD (Java refuses these too).
+
+## Java to TypeScript mapping
+
+| Java | TypeScript |
+|---|---|
+| Spring MVC controllers, generated interfaces | Fastify routes (`src/routes`), types generated from the same spec |
+| JPA entities and repositories, Flyway | Kysely (`src/db/database.ts`), a Flyway-compatible migrator (`src/db/migrate.ts`) over the unchanged SQL files |
+| Bean Validation | `src/validation.ts`, same messages |
+| Servlet filters (tracing, Entra auth, audit) | Fastify hooks in `src/app.ts`; `src/auth`, `src/audit` |
+| `cp-audit-springboot-annotations` (JMS over Artemis Core) | `src/audit/audit.ts`, AMQP 1.0 over TLS to the same broker and topic |
+| Service Bus processors and senders | `src/servicebus` |
+| `@Scheduled` jobs | croner (`src/jobs.ts`) |
+| Micrometer `cp_auth_*` counters | prom-client (`src/metrics.ts`) |
+
+The migrator writes `flyway_schema_history` exactly as Flyway does: all 16 checksums match, so a
+database migrated by either service is accepted by the other.
+
+## Parity with the Java service
+
+Two scripts compare the services, both against the local stack:
+
+- `scripts/parity-check.ts`: 53 API requests covering every operation, validation and auth errors,
+  plus every audit message each service publishes. All 53 responses and all 54 audit messages
+  matched, after normalising generated ids and timestamps.
+- `scripts/queue-flow-check.ts`: the asynchronous path end to end, one service at a time (they
+  share the emulator's queues). POST /notifications, the inbound queue, the Material metadata call,
+  the outbound queue and the signed callback to each subscriber, observed through WireMock. All 10
+  events matched on the Material request and headers, the callback paths and headers, the exact
+  callback body, valid HMAC signatures, the stored document mapping, and no callback to a subscriber
+  of another event type.
+
+These are bounded checks of the cases they contain, not a proof of full equivalence.
+
+Deliberate differences:
+
+- `/event-types` is ordered by id. Java returns rows in Postgres heap order, which after migration
+  V1.008's updates puts ids 17, 21, 22, 23, 26 and 27 last.
+- An unsupported method such as PATCH returns 404 (Java returns 500).
+- Timestamps have millisecond precision (Java writes up to nanoseconds).
+- The HMAC signature is compared in constant time (Java used `String.equals`).
+- If sending the RESPONSE audit message fails, the Java audit library runs the request handler a
+  second time (so a create can run twice). The port does not re-run the handler.
+- Java's `CallbackClient` logs the signature and the full notification payload, which contains
+  case data (defendant id, case URNs, prison email address), at INFO. The port logs only the callback URL.
+
+## Known issues in both services
+
+Kept so that behaviour stays identical; each should be fixed in both.
+
+- Error responses include internal details (Java method signatures and class names in some
+  messages; the port reproduces the text).
+- An event without `custodyEstablishmentDetails` fails on every retry, 108 times in all.
+- Retries are not idempotent: each retry of an inbound event creates a new `documentId` and so new
+  notifications.
+
+## Java fixes
+
+On branch `fix/pooled-clients` in the Java repo:
+
+- `AppConfig` built `new RestTemplate()`, which uses `HttpURLConnection` and exhausts ephemeral
+  ports under load (found in the small comparison). It now builds from `RestTemplateBuilder` with
+  the JDK `HttpClient`, `spring.http.clients` timeouts and redirects.
+- `ServiceBusClientService` opened and closed a Service Bus sender for every message. Senders are now
+  cached per queue and closed on shutdown.
+- `IgnoreSSLCertificatesForWiremockTest` (test only) trusted WireMock's certificate only for
+  `HttpsURLConnection`. It now also sets the JVM default `SSLContext`, which the JDK `HttpClient` uses.
+
+With these, all 382 Java tests pass (2 skipped) against the local stack, and PMD reports the same 7
+existing violations as on `main`.
+
+## Benchmarks and code comparison
+
+See [BENCHMARKS.md](BENCHMARKS.md) and [CODE-COMPARISON.md](CODE-COMPARISON.md).

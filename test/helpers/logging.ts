@@ -1,0 +1,26 @@
+import { Writable } from 'node:stream';
+import { createLogger, type Logger } from '../../src/logger.js';
+
+export function silentLogger(): Logger {
+  return createLogger('silent');
+}
+
+// A logger whose JSON lines are kept for assertions.
+export function capturingLogger(): { logger: Logger; lines: () => Record<string, unknown>[] } {
+  const chunks: string[] = [];
+  const stream = new Writable({
+    write(chunk: Buffer, _encoding, callback) {
+      chunks.push(chunk.toString());
+      callback();
+    },
+  });
+  return {
+    logger: createLogger('debug', stream),
+    lines: () =>
+      chunks
+        .join('')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>),
+  };
+}
