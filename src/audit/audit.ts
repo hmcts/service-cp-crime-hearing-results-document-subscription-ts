@@ -17,7 +17,7 @@ import { UUID_PATTERN } from '../validation.js';
 
 export const AUDIT_EVENT_NAME = 'audit.events.audit-recorded';
 const AUDIT_TOPIC = 'jms.topic.auditing.event';
-const PORT = 61616;
+export const ARTEMIS_PORT = 61616;
 // Close to the library's connection URL: retry forever from 2 s, backing off to 30 s (rhea doubles
 // the delay where the Core client multiplies it by 1.5).
 const RETRY_INTERVAL_MS = 2_000;
@@ -90,7 +90,10 @@ export interface AuditSender {
 // durably, waiting for the broker to accept it (the JmsTemplate send is synchronous too).
 export class ArtemisAuditSender implements AuditSender {
   private readonly connection: Connection;
+  // rhea re-attaches its links on reconnect, so the link is kept and only reopened once the broker
+  // has closed it. While disconnected it may still report credit, hence the separate flag.
   private sender?: Sender;
+  private connected = false;
   private readonly pending = new Map<string, { resolve: () => void; reject: (err: Error) => void }>();
   private readonly waiting = new Map<string, string>();
 
@@ -103,7 +106,7 @@ export class ArtemisAuditSender implements AuditSender {
         const host = config.hosts[attempt++ % config.hosts.length]!;
         return {
           host,
-          port: PORT,
+          port: tls.port ?? ARTEMIS_PORT,
           options: tlsOptions(host, tls),
           connect: (port: number, hostname: string, socketOptions: TlsOptions, callback: () => void) =>
             tlsConnect(port, hostname, socketOptions, callback),
@@ -113,17 +116,34 @@ export class ArtemisAuditSender implements AuditSender {
       initial_reconnect_delay: RETRY_INTERVAL_MS,
       max_reconnect_delay: MAX_RETRY_INTERVAL_MS,
       idle_time_out: 60_000,
+      // Keep reconnecting whatever the broker closed the connection with, as the JMS failover
+      // transport does. rhea otherwise gives up and throws on anything but amqp:connection:forced.
+      all_errors_non_fatal: true,
     };
     this.connection = rhea.create_container().connect(options);
 
     this.connection.on('connection_open', () => {
       log.info(`Audit Artemis connection open: hosts=${config.hosts.join(',')}`);
-      this.sender = this.connection.open_sender({ target: { address: AUDIT_TOPIC, capabilities: ['topic'] } });
+      this.connected = true;
+      if (!this.sender) this.openSender();
     });
     this.connection.on('disconnected', (context: EventContext) => {
-      this.sender = undefined;
+      this.connected = false;
       log.warn(`Audit Artemis disconnected: ${String(context.error ?? 'connection lost')}`);
       this.failPending(new Error(`Audit broker disconnected: ${String(context.error ?? 'connection lost')}`));
+    });
+    this.connection.on('connection_error', (context: EventContext) => {
+      log.warn(`Audit Artemis connection error: ${amqpError(context.connection.error)}`);
+    });
+    // The broker closed the link (for example no SEND permission): fail what it was sending and
+    // reopen it after the retry interval. Unhandled, rhea throws on the container.
+    this.connection.on('sender_error', (context: EventContext) => {
+      log.warn(`Audit Artemis sender closed: ${amqpError(context.sender?.error)}`);
+      this.sender = undefined;
+      this.failPending(new Error('Audit sender closed by broker'));
+      setTimeout(() => {
+        if (this.connected && !this.sender) this.openSender();
+      }, RETRY_INTERVAL_MS).unref();
     });
     this.connection.on('sendable', () => this.flushWaiting());
     this.connection.on('accepted', (context: EventContext) => this.settle(context, undefined));
@@ -133,6 +153,10 @@ export class ArtemisAuditSender implements AuditSender {
     this.connection.on('released', (context: EventContext) =>
       this.settle(context, new Error('Audit message released')),
     );
+  }
+
+  private openSender(): void {
+    this.sender = this.connection.open_sender({ target: { address: AUDIT_TOPIC, capabilities: ['topic'] } });
   }
 
   // Sends durably and resolves once the broker accepts the message. While the link is not ready
@@ -157,7 +181,7 @@ export class ArtemisAuditSender implements AuditSender {
 
   private flushWaiting(): void {
     for (const [tag, body] of this.waiting) {
-      if (!this.sender?.sendable()) return;
+      if (!this.connected || !this.sender?.sendable()) return;
       this.waiting.delete(tag);
       // The JMS template sets CPPNAME, the selector consumers subscribe on, from the envelope name.
       this.sender.send({ body, durable: true, application_properties: { CPPNAME: AUDIT_EVENT_NAME } }, tag);
@@ -192,6 +216,12 @@ export class ArtemisAuditSender implements AuditSender {
   }
 }
 
+// rhea's link and connection errors are AMQP error conditions, not Error objects.
+function amqpError(error: unknown): string {
+  const { condition, description } = (error ?? {}) as { condition?: string; description?: string };
+  return condition ? `${condition}: ${description ?? ''}` : 'unknown';
+}
+
 function uuidOrNull(value: string | undefined): string | null {
   return value !== undefined && UUID_PATTERN.test(value) ? value.toLowerCase() : null;
 }
@@ -217,5 +247,5 @@ export function checkBrokerConnectivity(host: string, tls: TlsOptions = {}): Pro
 // The library connects with sslEnabled=true&verifyHost=false: TLS with the certificate chain checked
 // (against the default trust store, or NODE_EXTRA_CA_CERTS here) but not the host name.
 function tlsOptions(host: string, tls: TlsOptions) {
-  return { host, port: PORT, transport: 'tls' as const, checkServerIdentity: () => undefined, ...tls };
+  return { host, port: ARTEMIS_PORT, transport: 'tls' as const, checkServerIdentity: () => undefined, ...tls };
 }

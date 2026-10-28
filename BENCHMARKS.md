@@ -84,6 +84,13 @@ without CPU or memory limits:
 The first event is the slowest in each run (150, 168 and 120 ms) as code paths and connections warm
 up. The results are in `bench-results/queue-flow/`.
 
+A second pair, run back to back on 2026-10-28 after the review fixes, on a stack that had been up
+for a day, was slower on both sides: Java original median 78 ms (60–199 ms), TS 44 ms (39–137 ms),
+all 10 events matching (`rerun-java-original.json`, `rerun-ts.json`). The committed TS version
+measured 41–44 ms on the same stack, so the slowdown is in the local stack (most likely the
+emulator), not the changes. Absolute times here depend on the emulator; compare only runs made
+together.
+
 ### Queue throughput: not measured
 
 The Service Bus emulator cannot carry a throughput test. Sending with the SDK directly, with no

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { STATUS_CODES } from 'node:http';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
 import { buildAuditMessage, type AuditDetail, type AuditSender } from './audit/audit.js';
 import { REASONS, TokenValidationError, type EntraTokenValidator, type ValidatedCaller } from './auth/entra.js';
@@ -53,7 +54,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     // The Java service had no access logs; keep log volume the same.
     logController: new LogController({ disableRequestLogging: true }),
     return503OnClosing: true,
-    // Spring's 1 MB default for a request body is far larger than any request here; keep Fastify's.
+    // Spring has no limit on a JSON body. Fastify's 1 MiB default is kept (see mapError).
   });
   const errorLog = namedLogger(logger, 'GlobalExceptionHandler');
   const authLog = namedLogger(logger, 'ClientIdResolutionFilter');
@@ -159,15 +160,18 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
 
   // GlobalExceptionHandler.
   app.setErrorHandler<FastifyError | Error>((error, request, reply) => {
-    const { status, code, message } = mapError(error, header(request.headers['content-type']));
-    errorLog.error({ err: error }, `${error.name} ${error.message}`);
+    const { status, code, message, log } = mapError(error, header(request.headers['content-type']));
+    // Java logs the message only; the stack is kept for the unexpected 500s and the 415 it also traces.
+    if (status >= 500 || status === 415) errorLog.error({ err: error }, log);
+    else errorLog.error(log);
     return reply.status(status).send({ error: code, message });
   });
 
   app.setNotFoundHandler((request, reply) => {
     const path = pathOf(request.url);
     const message = `No static resource ${path.replace(/^\//, '')} for request '${path}'.`;
-    errorLog.error(`NotFoundException ${message}`);
+    // NoResourceFoundException, logged at DEBUG so that probes of unknown paths are not errors.
+    errorLog.debug(`No resource found for ${sanitize(path.replace(/^\//, ''))}`);
     return reply.status(404).send({ error: 'not_found', message });
   });
 
@@ -238,26 +242,64 @@ async function resolveCaller(
 function mapError(
   error: FastifyError | Error,
   contentType: string | undefined,
-): { status: number; code: ErrorCode; message: string } {
+): { status: number; code: ErrorCode; message: string; log: string } {
   const mediaType = contentType?.split(';')[0]?.trim() || 'application/octet-stream';
-  if (error instanceof HttpError) return { status: error.statusCode, code: error.errorCode, message: error.message };
+  const invalid = (status: number, message: string) =>
+    ({ status, code: 'invalid_request', message, log: `Validation failed: ${message}` }) as const;
+  if (error instanceof HttpError) {
+    return { status: error.statusCode, code: error.errorCode, message: error.message, log: javaLogLine(error) };
+  }
   // RestTemplate's HttpClientErrorException keeps the backend's 4xx; a 5xx falls through to 500.
   if (error instanceof HttpStatusError && error.statusCode < 500) {
-    return { status: error.statusCode, code: 'invalid_request', message: error.message };
+    return {
+      status: error.statusCode,
+      code: 'invalid_request',
+      message: error.message,
+      log: `HttpClientErrorException ${error.message}`,
+    };
   }
   const fastifyError = error as FastifyError;
   switch (fastifyError.code) {
-    case 'FST_ERR_CTP_INVALID_MEDIA_TYPE':
-      return { status: 415, code: 'unsupported_media_type', message: `Content-Type '${mediaType}' is not supported` };
+    case 'FST_ERR_CTP_INVALID_MEDIA_TYPE': {
+      const message = `Content-Type '${mediaType}' is not supported`;
+      return {
+        status: 415,
+        code: 'unsupported_media_type',
+        message,
+        log: `Unsupported media type - HttpMediaTypeNotSupportedException: ${message}`,
+      };
+    }
     case 'FST_ERR_CTP_EMPTY_JSON_BODY':
-      return { status: 400, code: 'invalid_request', message: 'Required request body is missing' };
+      return invalid(400, 'Required request body is missing');
     case 'FST_ERR_CTP_INVALID_JSON_BODY':
-      return { status: 400, code: 'invalid_request', message: `JSON parse error: ${fastifyError.message}` };
+      return invalid(400, `JSON parse error: ${fastifyError.message}`);
+    // Spring has no limit on a JSON body; Fastify's 1 MiB is kept, as a 413 rather than a 500.
+    case 'FST_ERR_CTP_BODY_TOO_LARGE':
+      return invalid(413, 'Request body is too large');
   }
   if (error instanceof SyntaxError && fastifyError.statusCode === 400) {
-    return { status: 400, code: 'invalid_request', message: `JSON parse error: ${error.message}` };
+    return invalid(400, `JSON parse error: ${error.message}`);
   }
-  return { status: 500, code: 'internal_error', message: error.message };
+  return { status: 500, code: 'internal_error', message: error.message, log: `Exception ${error.message}` };
+}
+
+// The GlobalExceptionHandler's log text for each exception it handles.
+function javaLogLine(error: HttpError): string {
+  switch (error.javaException) {
+    case 'EntityNotFoundException':
+      return `NotFoundException ${error.message}`;
+    case 'ResponseStatusException': {
+      // ResponseStatusException.getMessage(): '403 FORBIDDEN "reason"'.
+      const name = (STATUS_CODES[error.statusCode] ?? '').toUpperCase().replace(/ /g, '_');
+      return `ResponseStatusException: ${error.statusCode} ${name} "${error.message}"`;
+    }
+    case 'IllegalArgumentException':
+      return `IllegalArgumentException: ${error.message}`;
+    case 'ValidationException':
+      return `Validation failed: ${error.message}`;
+    case 'Exception':
+      return `Exception ${error.message}`;
+  }
 }
 
 // Spring only resolves a handler for a body it can read; anything else is a 415 that is never audited.

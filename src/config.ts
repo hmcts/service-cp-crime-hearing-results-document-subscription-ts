@@ -195,12 +195,20 @@ const DURATION_UNITS_MS: Record<string, number> = {
   d: 86_400_000,
 };
 
-// Spring's simple duration format ("500ms", "5m", "4h"); a bare number is milliseconds.
+// Spring's two duration formats: simple ("500ms", "5m", "4h"; a bare number is milliseconds) and
+// ISO-8601 as java.time.Duration parses it ("PT5M", "P1DT2H", "PT0.5S").
+const ISO_DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d{1,9})?)S)?)?$/i;
+
 export function parseDurations(name: string, value: string): number[] {
   const durations = value.split(',').map((part) => {
-    const match = /^\s*(\d+)\s*(ns|us|ms|s|m|h|d)?\s*$/.exec(part);
-    if (!match) throw new Error(`${name} has an invalid duration: "${part}"`);
-    return Number(match[1]) * DURATION_UNITS_MS[match[2] ?? 'ms']!;
+    const simple = /^\s*(\d+)\s*(ns|us|ms|s|m|h|d)?\s*$/i.exec(part);
+    if (simple) return Number(simple[1]) * DURATION_UNITS_MS[simple[2]?.toLowerCase() ?? 'ms']!;
+    const iso = ISO_DURATION.exec(part.trim());
+    if (iso && /\d/.test(part) && !/T$/i.test(part.trim())) {
+      const [, days = '0', hours = '0', minutes = '0', seconds = '0'] = iso;
+      return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60_000 + Number(seconds) * 1000;
+    }
+    throw new Error(`${name} has an invalid duration: "${part}"`);
   });
   if (durations.length === 0) throw new Error(`${name} must not be empty`);
   return durations;
@@ -214,10 +222,11 @@ function integer(name: string, value: string, min: number, max = Number.MAX_SAFE
   return parsed;
 }
 
+// Spring's StringToBooleanConverter.
 function boolean(name: string, value: string): boolean {
   const lower = value.trim().toLowerCase();
-  if (lower === 'true') return true;
-  if (lower === 'false') return false;
+  if (['true', 'on', 'yes', '1'].includes(lower)) return true;
+  if (['false', 'off', 'no', '0'].includes(lower)) return false;
   throw new Error(`Invalid ${name}: "${value}"`);
 }
 

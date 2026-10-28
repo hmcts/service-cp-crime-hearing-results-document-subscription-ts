@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { buildAuditMessage } from '../src/audit/audit.js';
 import { createTestDatabase, type TestDatabase } from './helpers/db.js';
 import { buildTestApp, type TestApp } from './helpers/test-app.js';
+import { capturingLogger } from './helpers/logging.js';
 import { unverifiedToken } from './helpers/tokens.js';
 
 const CLIENT_A = '11111111-1111-1111-1111-111111111111';
@@ -317,5 +318,58 @@ describe('auditing', () => {
     } finally {
       t.audit.failAfter = Infinity;
     }
+  });
+});
+
+// The dashboards count GlobalExceptionHandler lines by their text (support/dashboard-kql).
+describe('error log lines', () => {
+  const { logger, lines } = capturingLogger();
+  let logged: TestApp;
+  beforeAll(async () => {
+    logged = await buildTestApp(database, { logger });
+  });
+  afterAll(() => logged.close());
+
+  const errorLines = () => lines().filter((line) => line.logger_name === 'GlobalExceptionHandler');
+  const post = (body: unknown, clientId = CLIENT_A) =>
+    logged.app.inject({
+      method: 'POST',
+      url: '/client-subscriptions',
+      headers: { authorization: tokenFor(clientId), 'content-type': 'application/json' },
+      payload: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+
+  it('logs each error as the Java handler does, without a stack for a 4xx', async () => {
+    const first = (await post(validRequest)).json<{ clientSubscriptionId: string }>();
+    await post(validRequest);
+    await post({ ...validRequest, eventTypes: ['ZZZ'] }, CLIENT_B);
+    await logged.app.inject({
+      url: `/client-subscriptions/${first.clientSubscriptionId}`,
+      headers: { authorization: tokenFor(CLIENT_B) },
+    });
+    await post({ ...validRequest, eventTypes: [] }, CLIENT_B);
+
+    expect(errorLines().map((line) => [line.level, line.message, 'err' in line])).toEqual([
+      [
+        'ERROR',
+        `ResponseStatusException: 409 CONFLICT "subscription already exist with ${first.clientSubscriptionId}"`,
+        false,
+      ],
+      ['ERROR', 'IllegalArgumentException: Invalid event type(s): ZZZ', false],
+      ['ERROR', 'NotFoundException Client not found for the provided clientId and subscriptionId', false],
+      ['ERROR', 'Validation failed: eventTypes must contain at least one value', false],
+    ]);
+  });
+
+  it('logs an unknown path at DEBUG', async () => {
+    const res = await logged.app.inject({ url: '/actuator/env' });
+    expect(res.statusCode).toBe(404);
+    expect(errorLines().at(-1)).toMatchObject({ level: 'DEBUG', message: 'No resource found for actuator/env' });
+  });
+
+  it('answers a body over 1 MiB with 413, not 500', async () => {
+    const res = await post(JSON.stringify({ ...validRequest, padding: 'x'.repeat(1_100_000) }));
+    expect(res.statusCode).toBe(413);
+    expect(errorOf(res.body)).toEqual({ error: 'invalid_request', message: 'Request body is too large' });
   });
 });

@@ -58,6 +58,7 @@ function requiredHeader(headers: Record<string, string | string[] | undefined>, 
       500,
       `Required request header '${name}' for method parameter type String is not present`,
       'internal_error',
+      'Exception',
     );
   }
   return text;

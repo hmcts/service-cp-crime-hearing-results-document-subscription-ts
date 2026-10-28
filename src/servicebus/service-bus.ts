@@ -8,6 +8,7 @@ import {
 } from '@azure/service-bus';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { HttpStatusError } from '../clients/http.js';
 import type { ServiceBusConfig } from '../config.js';
 import { currentCorrelationId, requestContext } from '../context.js';
 import type { Logger } from '../logger.js';
@@ -55,7 +56,8 @@ export class ServiceBus implements QueueSender {
     failureCount: number,
   ): Promise<void> {
     const wrapped: WrappedMessage = {
-      correlationId: currentCorrelationId() ?? randomUUID(),
+      // UUID.fromString(...).toString() in Java, so the id is lowercase from here on.
+      correlationId: (currentCorrelationId() ?? randomUUID()).toLowerCase(),
       failureCount,
       targetUrl,
       message,
@@ -201,10 +203,17 @@ export class ServiceBus implements QueueSender {
         maxTries: this.config.maxTries,
         requeue: this,
         onError: (err, failureCount) => {
-          this.log.error(
-            { err },
-            `handleMessage ${queueName} failureCount:${failureCount} of ${this.config.maxTries} tries with exception: ${(err as Error).message}`,
-          );
+          // A 404 (Material has no document yet) is the expected retry and Java logs it as a warning.
+          if (err instanceof HttpStatusError && err.statusCode === 404) {
+            this.log.warn(
+              `handleMessage ${queueName} failureCount:${failureCount} of ${this.config.maxTries} tries with exception 404 not found `,
+            );
+          } else {
+            this.log.error(
+              { err },
+              `handleMessage ${queueName} failureCount:${failureCount} of ${this.config.maxTries} tries with exception: ${(err as Error).message}`,
+            );
+          }
           if (failureCount >= this.config.maxTries) this.log.error('handleMessage FAILED FINALLY');
         },
       }),

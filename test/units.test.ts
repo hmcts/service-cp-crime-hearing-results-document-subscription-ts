@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildAuditMessage } from '../src/audit/audit.js';
 import { isExemptFromValidation } from '../src/auth/policy.js';
-import { HttpStatusError } from '../src/clients/http.js';
+import { HttpClient, HttpStatusError } from '../src/clients/http.js';
+import { isValidEmail } from '../src/email.js';
 import { isValidSignature, sign } from '../src/hmac.js';
 import { fullSecretName } from '../src/secret-store.js';
 import { processWithRetry, retryDelayMs, type WrappedMessage } from '../src/servicebus/queues.js';
 import { instantString, toInstantString } from '../src/time.js';
+import { silentLogger } from './helpers/logging.js';
+import { startStubServer } from './helpers/stub-server.js';
 
 describe('Instant formatting (Jackson ISO_INSTANT)', () => {
   it.each([
@@ -134,6 +137,31 @@ describe('HttpStatusError', () => {
   });
 });
 
+describe('outbound redirects', () => {
+  it('follows a GET’s redirects within the protocol, as HttpURLConnection does, but not a POST’s', async () => {
+    const stub = await startStubServer();
+    const http = new HttpClient(silentLogger(), 2_000);
+    stub.routes.push((request) => {
+      if (request.url === '/doc') return { status: 302, headers: { location: '/moved' } };
+      if (request.url === '/moved') return { status: 301, headers: { location: `${stub.url}/final` } };
+      if (request.url === '/final') return { body: 'pdf' };
+      if (request.url === '/to-https') return { status: 302, headers: { location: 'https://127.0.0.1:1/final' } };
+      return undefined;
+    });
+    try {
+      const followed = await http.send('GET', `${stub.url}/doc`, { 'x-test': '1' });
+      expect([followed.statusCode, followed.body.toString()]).toEqual([200, 'pdf']);
+      expect(stub.requests.at(-1)).toMatchObject({ url: '/final', headers: { 'x-test': '1' } });
+
+      expect((await http.send('GET', `${stub.url}/to-https`)).statusCode).toBe(302);
+      expect((await http.send('POST', `${stub.url}/doc`, {}, '{}')).statusCode).toBe(302);
+    } finally {
+      await http.close();
+      await stub.close();
+    }
+  });
+});
+
 describe('authorization policy exemptions', () => {
   it.each([
     ['/', true],
@@ -147,5 +175,55 @@ describe('authorization policy exemptions', () => {
     ['/event-types', false],
   ])('%s -> %s', (path, exempt) => {
     expect(isExemptFromValidation(path)).toBe(exempt);
+  });
+});
+
+// Results from Hibernate Validator 9.1.3's EmailValidator for the same strings.
+describe('@Email', () => {
+  const valid = [
+    'a@b',
+    'a@b.com',
+    'prison.office@hmps.gsi.gov.uk',
+    '"x y"@c.com',
+    '"a@b"@c.com',
+    '"a\\"b"@c.com',
+    'a@b_c.com',
+    'a@[127.0.0.1]',
+    'a@[IPv6:::1]',
+    'josé@exämple.com',
+    'a@例え.テスト',
+    'a#b@c.com',
+    'a@c#d.com',
+    'a@c/d.com',
+    'a@b.c%d',
+    'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.com',
+    'a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com',
+    'A@B.COM',
+    'a+tag@b.co.uk',
+    'a@b--c.com',
+  ];
+  const invalid = [
+    'a,b@c.com',
+    'a@b..com',
+    'a@-b.com',
+    'a@b-.com',
+    'a..b@c.com',
+    '.a@c.com',
+    'a.@c.com',
+    'a@[::1]',
+    'a b@c.com',
+    'a@b c.com',
+    'a@b.com.',
+    '@b.com',
+    'a@',
+    'a@b@c.com',
+    '😀@b.com',
+    'a@😀.com',
+    'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.com',
+    'a@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.com',
+  ];
+  it('accepts and rejects what Hibernate Validator does', () => {
+    expect(valid.filter((value) => !isValidEmail(value))).toEqual([]);
+    expect(invalid.filter((value) => isValidEmail(value))).toEqual([]);
   });
 });

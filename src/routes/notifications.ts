@@ -74,7 +74,7 @@ export function notificationRoutes(
       }
       const content = await documents.getDocumentContent(documentId);
       if (content.fileName === undefined)
-        throw new HttpError(500, 'Material metadata has no fileName', 'internal_error');
+        throw new HttpError(500, 'Material metadata has no fileName', 'internal_error', 'Exception');
       return reply
         .type('application/pdf')
         .header('content-length', content.body.length)

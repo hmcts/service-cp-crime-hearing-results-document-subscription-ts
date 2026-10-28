@@ -7,7 +7,7 @@ Raw output of `scripts/benchmark.sh` and `scripts/queue-flow-check.ts`, summaris
 |---|---|
 | `20261027-cpu1`, `20261027-cpu2` | The reported run: Java original, Java fixed and TS, `--memory 1g`, 1 and 2 CPUs |
 | `20261027-cpu1.log`, `20261027-cpu2.log` | Console output of those runs |
-| `queue-flow/` | 10 events per service through the queues to signed callbacks (`java-original`, `java-fixed`, `ts`) |
+| `queue-flow/` | 10 events per service through the queues to signed callbacks (`java-original`, `java-fixed`, `ts`); `rerun-java-original` and `rerun-ts`, a second pair after the review fixes |
 | `failed-512m/` | The first run, at `--memory 512m`, where the Java original container stopped under `/event-types` load |
 
 In each run directory:

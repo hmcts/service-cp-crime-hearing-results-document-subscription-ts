@@ -6,29 +6,29 @@ below in any material way). Performance figures are in [BENCHMARKS.md](BENCHMARK
 
 ## Lines of code
 
-"Code" excludes blank lines and comments. Generated OpenAPI code is excluded on both sides (Java
+"Code" excludes blank lines and comments; the figure in brackets includes comments. Generated OpenAPI code is excluded on both sides (Java
 generates its interfaces and models at build time; TS has `src/generated/api.ts`, 630 lines). The
 SQL migrations are the same 16 files in both and are not counted.
 
-| | Java files | Java code (physical) | TS files | TS code (physical) |
+| | Java files | Java code (with comments) | TS files | TS code (with comments) |
 |---|---|---|---|---|
-| Production code | 84 | 3,060 (3,290) | 31 | 2,578 (2,785) |
+| Production code | 84 | 3,060 (3,290) | 32 | 2,705 (2,944) |
 | Config | `application.yaml`, `logback.xml` | 119 | in `config.ts` / `logger.ts` | — |
-| Unit + integration tests | 94 | 6,696 (6,836) | 9 | 1,089 (1,101) |
+| Unit + integration tests | 94 | 6,696 (6,836) | 10 | 1,451 (1,481) |
 | Test helpers | (in test classes and base classes) | | 5 | 288 (295) |
 | API tests (docker-compose) | 10 | 602 (754) | — | — |
 | Parity and benchmark scripts | — | | 11 | 984 |
-| **Test : production ratio** | | **2.2 : 1** | | **0.5 : 1** |
+| **Test : production ratio** | | **2.2 : 1** | | **0.6 : 1** |
 
-Production code is 16% smaller in TS, and in 31 files instead of 84. Most of the difference is
+Production code is 12% smaller in TS, and in 32 files instead of 84. Most of the difference is
 structure rather than language: the Java service has separate classes for each entity, repository,
 mapper, wrapper message, properties object and configuration bean, which in TS become plain object
 types, Kysely queries and one validated `Config`. Java gets several things from libraries or
 configuration that TS has to write: Flyway (TS has a 149-line compatible migrator), Bean Validation
-messages (`validation.ts`), Spring's error formats, and the Service Bus processor's concurrency and
+messages (`validation.ts`) and Hibernate's `@Email` rules (`email.ts`), Spring's error formats, and the Service Bus processor's concurrency and
 lifecycle.
 
-Test code is a fifth of Java's while covering the same behaviour (below). The Java suite is mostly
+Test code is a quarter of Java's while covering the same behaviour (below). The Java suite is mostly
 Spring Boot integration tests that each start an application context, plus Mockito unit tests per
 class that repeat much of the same ground. The TS tests are almost all HTTP-level tests against
 `app.inject()` with a real Postgres and stub servers for Material, callbacks and Entra keys, plus
@@ -46,19 +46,19 @@ integration tests against the real Artemis and Service Bus emulator.
 
 | | Java (JaCoCo) | TypeScript (V8) |
 |---|---|---|
-| Tests | 383 (1 skipped) | 128 |
-| Line coverage | 92.1% (1,026/1,114) | 87.1% (894/1,026) |
-| Line coverage, excluding entry points¹ | 92.3% (1,025/1,111) | 94.0% (894/951) |
-| Branch coverage | 75.3% (165/219) | 83.6% (474/567) |
-| Method / function coverage | 94.6% (263/278) | 87.6% (227/259) |
+| Tests | 383 (1 skipped) | 138 |
+| Line coverage | 92.1% (1,026/1,114) | 87.7% (970/1,106) |
+| Line coverage, excluding entry points¹ | 92.3% (1,025/1,111) | 94.4% (970/1,027) |
+| Branch coverage | 75.3% (165/219) | 84.4% (537/636) |
+| Method / function coverage | 94.6% (263/278) | 88.9% (240/270) |
 
 ¹ `Application.java`; `server.ts` and `jobs.ts`, which wire the services together and schedule the
 cron jobs. The TS tests build the app with `buildApp()` and call the job bodies directly, so they
 never run these two files.
 
 The TS figures include the Artemis and Service Bus integration tests
-(`TEST_ARTEMIS_HOST=localhost TEST_SERVICE_BUS=1 npm run coverage`). Without them, line coverage is
-79.4%: `service-bus.ts` has no other tests.
+(`TEST_ARTEMIS_HOST=localhost TEST_SERVICE_BUS=1 npm run coverage`). Without them, line coverage
+is 79.7%: `service-bus.ts` has no other tests.
 
 Gaps that remain:
 
@@ -80,12 +80,12 @@ Tests by area. Java counts are executed tests from the JUnit reports; TS counts 
 |---|---|---|
 | Auth: Entra token validation, roles, client id, `AUTH_MODE` | 91 | 33 |
 | Subscriptions and event types (API, validation, storage) | 77 | 19 |
-| Notifications, documents, callbacks, Material, mock callback, purge | 83 | 19 |
-| Service Bus: send, process, retry, dead-letter, admin | 50 | 7 |
-| Audit to Artemis | 6 | 7 |
+| Notifications, documents, callbacks, Material, mock callback, purge | 83 | 21 |
+| Service Bus: send, process, retry, dead-letter, admin | 50 | 8 |
+| Audit to Artemis | 6 | 9 |
 | HMAC | 10 | 2 |
-| Errors, tracing, logging, actuator, config, migrations, formats | 65 | 41 |
-| **Total** | **382** | **128** |
+| Errors, tracing, logging, actuator, config, migrations, formats | 65 | 46 |
+| **Total** | **382** | **138** |
 
 On top of the tests, the parity scripts compare the two services directly: 53 API requests and 54
 audit messages (`scripts/parity-check.ts`) and 10 events through the queues to signed callbacks
@@ -124,6 +124,34 @@ MockMvc integration test). Where coverage differs:
 - Kysely's `destroy()` ends the `pg` pool only if Kysely has run a query itself. The test helper
   and the shutdown in `server.ts` now end the pool directly. Before, a test that used only the pool
   ended with an unhandled "terminating connection" error when its database was dropped.
+
+## Found by the independent review
+
+A separate review compared the port with the Java source on 2026-10-28. What it found, and what was
+done:
+
+- **Audit broker errors crashed the service.** If Artemis closed the audit link or the connection
+  with an error (for example a missing SEND permission), rhea threw on an unhandled event and the
+  process exited; with a lasting broker-side error every replica would crash in a loop. Java logs
+  "Audit failed" and carries on. The sender now logs these, reopens the link and keeps
+  reconnecting. The test for it also showed that every reconnect left one extra sender link open
+  (rhea re-attaches its links itself and the port opened another); fixed.
+- **Error log text.** Error lines now use the Java handler's text (`ResponseStatusException: 409
+  CONFLICT "..."`, `IllegalArgumentException: ...`, `NotFoundException ...`, `Validation failed:
+  ...`), which the dashboards count, without a stack trace for a 4xx. An unknown path is logged at
+  DEBUG, as Java does.
+- **A 404 retry is a warning**, as in Java: Material answering 404 is the normal "not ready yet"
+  case, and logging it as an error added it to the error queries.
+- **Redirects.** GET requests to Material now follow redirects within the same protocol, as
+  `HttpURLConnection` does.
+- **Email validation** is now Hibernate Validator's `@Email` algorithm; 38 test addresses give the
+  same result as Hibernate Validator 9.1.3.
+- **Smaller ones:** correlation ids are lowercased as Java's `UUID.fromString` does; the Artemis
+  connectivity check logs Java's lines and stops at the first failure;
+  `/actuator/health/liveness` and `/readiness` exist; booleans and durations accept Spring's other
+  forms (`yes`/`on`/`1`, `PT5M`); a body over 1 MiB is a 413, not a 500.
+- **Kept as differences** (README): callback URLs are not re-encoded as URI templates, the 1 MiB
+  body limit, and the missing Micrometer metrics.
 
 ## Re-running
 

@@ -18,6 +18,9 @@ export class HttpStatusError extends Error {
   }
 }
 
+const REDIRECTS = new Set([300, 301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 20;
+
 export interface HttpResponse {
   statusCode: number;
   headers: Record<string, string | string[] | undefined>;
@@ -44,13 +47,19 @@ export class HttpClient {
     const outboundHeaders = correlationId ? { ...headers, [CORRELATION_ID_HEADER]: correlationId } : headers;
     this.log.info(`intercepted request:${url} with correlationId:${correlationId}`);
 
-    const response = await request(url, {
-      method,
-      headers: outboundHeaders,
-      body,
-      dispatcher: this.agent,
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
+    const signal = AbortSignal.timeout(this.timeoutMs);
+    let target = new URL(url);
+    let response = await request(target, { method, headers: outboundHeaders, body, dispatcher: this.agent, signal });
+    // RestTemplate's HttpURLConnection follows a GET's redirects, up to 20 and only within the same
+    // protocol (http to https is not followed). A POST's are not followed.
+    for (let hops = 0; method === 'GET' && REDIRECTS.has(response.statusCode) && hops < MAX_REDIRECTS; hops++) {
+      const location = response.headers.location;
+      const next = typeof location === 'string' ? new URL(location, target) : undefined;
+      if (next?.protocol !== target.protocol) break;
+      await response.body.dump();
+      target = next;
+      response = await request(target, { method, headers: outboundHeaders, dispatcher: this.agent, signal });
+    }
     const responseBody = Buffer.from(await response.body.arrayBuffer());
     if (response.statusCode >= 400) {
       throw new HttpStatusError(response.statusCode, responseBody.toString('utf8'));

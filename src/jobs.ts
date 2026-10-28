@@ -1,5 +1,5 @@
 import { Cron } from 'croner';
-import { checkBrokerConnectivity } from './audit/audit.js';
+import { ARTEMIS_PORT, checkBrokerConnectivity } from './audit/audit.js';
 import type { Config } from './config.js';
 import { namedLogger, type Logger } from './logger.js';
 import type { ServiceBus } from './servicebus/service-bus.js';
@@ -45,13 +45,17 @@ export function scheduleJobs(
       );
     }),
     job('QueueSizeLogger', config.queueSizeLogCron, () => serviceBus.logQueueSizes()),
+    // Checks the brokers in turn and stops at the first failure, as Java's allMatch does.
     job('ArtemisConnectivityChecker', config.artemisConnectivityCron, async (log) => {
-      const results = await Promise.all(config.audit.hosts.map((host) => checkBrokerConnectivity(host)));
-      config.audit.hosts.forEach((host, i) =>
-        results[i]
-          ? log.info(`artemis connectivity check host:${host} OK`)
-          : log.error(`artemis connectivity check host:${host} FAILED`),
-      );
+      for (const host of config.audit.hosts) {
+        if (!(await checkBrokerConnectivity(host))) {
+          log.error(`artemis connectivity check host:${host} port:${ARTEMIS_PORT} FAILED`);
+          return;
+        }
+        log.info(`artemis connectivity check host:${host} port:${ARTEMIS_PORT} OK`);
+      }
+      const [primaryHost, secondaryHost] = config.audit.hosts;
+      log.info(`artemis connectivity check successful primaryHost:${primaryHost} secondaryHost:${secondaryHost}`);
     }),
   ];
 }

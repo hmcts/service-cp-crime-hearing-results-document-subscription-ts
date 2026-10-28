@@ -88,6 +88,10 @@ describe('AUTH_MODE=ENFORCE', () => {
   it('exempts /, /actuator/* and /notifications from validation', async () => {
     expect((await get(enforce, undefined, '/')).statusCode).toBe(200);
     expect((await get(enforce, undefined, '/actuator/health')).statusCode).toBe(200);
+    for (const probe of ['liveness', 'readiness']) {
+      const res = await get(enforce, undefined, `/actuator/health/${probe}`);
+      expect([res.statusCode, res.json()]).toEqual([200, { status: 'UP' }]);
+    }
     const notify = await enforce.app.inject({ method: 'POST', url: '/notifications', payload: {} });
     expect(notify.statusCode).toBe(400);
     // A trailing slash is still exempt, then not found: Spring 6 no longer matches trailing slashes.

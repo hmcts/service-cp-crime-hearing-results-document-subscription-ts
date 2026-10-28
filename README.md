@@ -78,6 +78,15 @@ Deliberate differences:
   second time (so a create can run twice). The port does not re-run the handler.
 - Java's `CallbackClient` logs the signature and the full notification payload, which contains
   case data (defendant id, case URNs, prison email address), at INFO. The port logs only the callback URL.
+- Callback URLs are sent as stored. Java passes them to `RestTemplate` as URI templates, so an
+  encoded character is encoded again (`%2F` is sent as `%252F`) and a URL containing `{` fails on
+  every retry.
+- A request body over 1 MiB gets 413 (Fastify's limit; Spring has none for JSON).
+- The log line of an unexpected 500 includes the stack trace; Java logs the message only.
+
+Not ported: Micrometer's `http_server_requests_seconds`, `logback_events_total`, `hikaricp_*` and
+`jvm_*` metrics. `/actuator/prometheus` has the three `cp_auth_*` counters and Node's default
+metrics. No alert in `support/` uses the missing ones.
 
 ## Known issues in both services
 

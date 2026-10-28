@@ -1,3 +1,4 @@
+import { isValidEmail } from './email.js';
 import { badRequest } from './errors.js';
 import { toInstantString } from './time.js';
 
@@ -33,8 +34,6 @@ export interface EventPayload {
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HTTPS_URL = /^https:\/\/.*$/;
-// Close to Hibernate Validator's @Email: something@something, no whitespace.
-const EMAIL = /^[^\s@]+@[^\s@]+$/;
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const NOT_NULL = 'must not be null';
@@ -111,7 +110,7 @@ export function parseEventPayload(body: unknown): EventPayload {
   } else {
     const custodyJson = optionalObject(defendantJson.custodyEstablishmentDetails, 'custodyEstablishmentDetails');
     const emailAddress = custodyJson ? optionalString(custodyJson.emailAddress, 'emailAddress') : undefined;
-    if (emailAddress !== undefined && !EMAIL.test(emailAddress)) {
+    if (emailAddress !== undefined && !isValidEmail(emailAddress)) {
       errors.add('defendant.custodyEstablishmentDetails.emailAddress', 'must be a well-formed email address');
     }
     const dateOfBirth = optionalString(defendantJson.dateOfBirth, 'dateOfBirth');

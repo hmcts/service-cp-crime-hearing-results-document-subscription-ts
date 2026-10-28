@@ -24,6 +24,13 @@ describe('loadConfig', () => {
     expect(config.mockCallbackEnabled).toBe(false);
   });
 
+  it('reads booleans as Spring does', () => {
+    expect(loadConfig({ ...minimal, AUDIT_ENABLED: 'off', AUDIT_BLOCK_ON_FAILURE: 'YES' }).audit).toMatchObject({
+      enabled: false,
+      blockOnFailure: true,
+    });
+  });
+
   it('derives the issuer and JWKS URI from the tenant', () => {
     const { auth } = loadConfig({ AUTH_MODE: 'ENFORCE', AUTH_TENANT_ID: 't1', AUTH_AUDIENCE: 'a1' });
     expect(auth.issuer).toBe('https://login.microsoftonline.com/t1/v2.0');
@@ -57,7 +64,7 @@ describe('loadConfig', () => {
     ['SERVER_PORT', ''],
     ['SERVER_PORT', '70000'],
     ['HIKARI_MAX_POOL_SIZE', '0'],
-    ['AUDIT_ENABLED', 'yes'],
+    ['AUDIT_ENABLED', 'maybe'],
     ['ENVIRONMENT_NAME', 'LIVE'],
     ['AUTH_MODE', 'MAYBE'],
     ['MATERIAL_CLIENT_URL', 'not a url'],
@@ -73,6 +80,14 @@ describe('loadConfig', () => {
 describe('parseDurations', () => {
   it('reads Spring simple durations, bare numbers being milliseconds', () => {
     expect(parseDurations('X', '250ms, 2s,3m,1h,1d,40')).toEqual([250, 2000, 180000, 3600000, 86400000, 40]);
+    expect(parseDurations('X', '5M,2S')).toEqual([300000, 2000]);
+  });
+
+  it('reads ISO-8601 durations, as java.time.Duration does', () => {
+    expect(parseDurations('X', 'PT5M, P1DT2H, pt0.5s')).toEqual([300000, 93600000, 500]);
+    for (const invalid of ['P', 'PT', 'P1H', '5x', '-1s']) {
+      expect(() => parseDurations('X', invalid)).toThrow(/invalid duration/);
+    }
   });
 });
 

@@ -16,6 +16,14 @@ export function actuatorRoutes(app: FastifyInstance, health: HealthCheck, metric
       .send({ groups: ['liveness', 'readiness'], status: up ? 'UP' : 'DOWN' });
   });
 
+  // The probe groups the health response lists. Spring's liveness and readiness states do not
+  // include the database check; while shutting down Fastify answers 503 for every route.
+  for (const group of ['liveness', 'readiness']) {
+    app.get(`/actuator/health/${group}`, { config: { audit: 'exclude' } }, async (_request, reply) =>
+      reply.type(ACTUATOR_JSON).send({ status: 'UP' }),
+    );
+  }
+
   app.get('/actuator/info', { config: { audit: 'exclude' } }, async (_request, reply) =>
     reply.type(ACTUATOR_JSON).send({}),
   );

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db/database.js';
-import { badRequest, notFound, statusError } from '../errors.js';
+import { illegalArgument, notFound, statusError } from '../errors.js';
 import type { components } from '../generated/api.js';
 import type { HmacManager, KeyPair } from '../hmac.js';
 import type { Logger } from '../logger.js';
@@ -175,7 +175,7 @@ export class SubscriptionService {
       .execute();
     const foundNames = new Set(found.map((row) => row.event_name));
     const invalid = requested.filter((name) => !foundNames.has(name)).sort();
-    if (invalid.length > 0) throw badRequest(`Invalid event type(s): ${invalid.join(', ')}`);
+    if (invalid.length > 0) throw illegalArgument(`Invalid event type(s): ${invalid.join(', ')}`);
     return found.map((row) => row.id);
   }
 

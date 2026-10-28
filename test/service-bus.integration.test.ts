@@ -1,5 +1,6 @@
 import { ServiceBusAdministrationClient, ServiceBusClient, type ServiceBusReceivedMessage } from '@azure/service-bus';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { HttpStatusError } from '../src/clients/http.js';
 import { currentCorrelationId, requestContext } from '../src/context.js';
 import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, QUEUE_NAMES } from '../src/servicebus/queues.js';
 import { ServiceBus } from '../src/servicebus/service-bus.js';
@@ -106,13 +107,16 @@ describe.skipIf(!ENABLED)('Service Bus', { timeout: TIMEOUT_MS }, () => {
   it('finds the queues and delivers each message to the handler with its correlation id', async () => {
     await serviceBus.start((queueName, targetUrl, message) => {
       calls.push({ queueName, targetUrl, message, correlationId: currentCorrelationId() });
+      if (message === 'not-found-once' && calls.filter((call) => call.message === message).length === 1) {
+        return Promise.reject(new HttpStatusError(404, ''));
+      }
       return message.startsWith('fail')
         ? Promise.reject(new Error(`handler failed for ${message}`))
         : Promise.resolve();
     });
     expect(lines().some((line) => String(line.message).startsWith('Failed to initialise'))).toBe(false);
 
-    await requestContext.run({ 'X-Correlation-Id': 'corr-inbound' }, () =>
+    await requestContext.run({ 'X-Correlation-Id': 'CORR-INBOUND' }, () =>
       serviceBus.queueMessage(NOTIFICATIONS_INBOUND_QUEUE, null, 'event-1', 0),
     );
     await until(() => calls.some((call) => call.message === 'event-1'));
@@ -121,6 +125,7 @@ describe.skipIf(!ENABLED)('Service Bus', { timeout: TIMEOUT_MS }, () => {
       queueName: NOTIFICATIONS_INBOUND_QUEUE,
       targetUrl: null,
       message: 'event-1',
+      // Lowercased on the way in, as Java's UUID.fromString does.
       correlationId: 'corr-inbound',
     });
   });
@@ -143,6 +148,18 @@ describe.skipIf(!ENABLED)('Service Bus', { timeout: TIMEOUT_MS }, () => {
       expect.objectContaining({ message: 'fail-always', failureCount: 2 }),
     ]);
     expect(lines().some((line) => line.message === 'handleMessage FAILED FINALLY')).toBe(true);
+  });
+
+  it('logs a 404 retry as a warning, as Java does', async () => {
+    await serviceBus.queueMessage(NOTIFICATIONS_INBOUND_QUEUE, null, 'not-found-once', 0);
+    await until(() => calls.filter((call) => call.message === 'not-found-once').length === 2);
+
+    const retry = lines().find((line) => String(line.message).includes('with exception 404 not found'));
+    expect(retry).toMatchObject({
+      level: 'WARN',
+      message: `handleMessage ${NOTIFICATIONS_INBOUND_QUEUE} failureCount:1 of 3 tries with exception 404 not found `,
+    });
+    expect(retry).not.toHaveProperty('err');
   });
 
   it('clears only dead-lettered messages older than the retention', async () => {
