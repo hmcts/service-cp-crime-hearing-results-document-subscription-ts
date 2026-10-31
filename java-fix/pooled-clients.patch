@@ -11,74 +11,243 @@ index 33033f3..128eecd 100644
    testImplementation "org.springframework.boot:spring-boot-starter-webmvc-test"
    testImplementation('org.springframework.boot:spring-boot-starter-test') {
 diff --git a/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientFactory.java b/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientFactory.java
-index 89e247a..bf1b6a8 100644
+index 89e247a..c781730 100644
 --- a/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientFactory.java
 +++ b/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientFactory.java
-@@ -6,22 +6,37 @@ import com.azure.messaging.servicebus.ServiceBusReceiverClient;
+@@ -2,26 +2,75 @@ package uk.gov.hmcts.cp.servicebus.services;
+ 
+ import com.azure.identity.DefaultAzureCredentialBuilder;
+ import com.azure.messaging.servicebus.ServiceBusClientBuilder;
++import com.azure.messaging.servicebus.ServiceBusMessage;
+ import com.azure.messaging.servicebus.ServiceBusReceiverClient;
  import com.azure.messaging.servicebus.ServiceBusSenderClient;
  import com.azure.messaging.servicebus.models.ServiceBusReceiveMode;
  import com.azure.messaging.servicebus.models.SubQueue;
+-import lombok.AllArgsConstructor;
 +import jakarta.annotation.PreDestroy;
- import lombok.AllArgsConstructor;
++import lombok.RequiredArgsConstructor;
++import lombok.extern.slf4j.Slf4j;
  import org.springframework.stereotype.Component;
  import uk.gov.hmcts.cp.servicebus.config.ServiceBusProperties;
  import uk.gov.hmcts.cp.vault.VaultServiceProperties;
  
  import java.net.URI;
++import java.util.HashMap;
 +import java.util.Map;
-+import java.util.concurrent.ConcurrentHashMap;
  
  @Component
- @AllArgsConstructor
+-@AllArgsConstructor
++@RequiredArgsConstructor
++@Slf4j
  public class ServiceBusClientFactory {
-+    private final Map<String, ServiceBusSenderClient> senders = new ConcurrentHashMap<>();
++    private final Map<String, ServiceBusSenderClient> senders = new HashMap<>();
++    private ServiceBusClientBuilder sharedSenderBuilder;
++    private boolean closed;
  
      private final ServiceBusProperties properties;
      private final VaultServiceProperties vaultServiceProperties;
  
-+    /**
-+     * One sender per queue, created on first use and reused: each sender holds its own AMQP
-+     * connection, so building one per message (and closing it) paid a TLS handshake, link attach and
-+     * teardown for every message sent.
-+     */
-     public ServiceBusSenderClient senderClient(final String queueName) {
+-    public ServiceBusSenderClient senderClient(final String queueName) {
 -        return clientBuilder().sender().queueName(queueName).buildClient();
-+        return senders.computeIfAbsent(queueName, name -> clientBuilder().sender().queueName(name).buildClient());
++    /**
++     * Sends on the queue's sender. There is one sender per queue, created on first use and kept
++     * for the life of the application: building one per message (and closing it) paid a TLS
++     * handshake, link attach and teardown for every message sent. The senders are not handed out,
++     * so no caller can close a shared one, and they all come from one builder, so they share one
++     * AMQP connection.
++     */
++    public void sendMessage(final String queueName, final ServiceBusMessage message) {
++        senderClient(queueName).sendMessage(message);
 +    }
 +
++    /* default */ synchronized ServiceBusSenderClient senderClient(final String queueName) {
++        if (closed) {
++            throw new IllegalStateException("Service Bus senders are closed; the application is shutting down");
++        }
++        return senders.computeIfAbsent(queueName, name -> senderBuilder().sender().queueName(name).buildClient());
++    }
++
++    /**
++     * Closes the senders at shutdown. ServiceBusProcessorService depends on this factory, so its
++     * processors are stopped first; a handler still running afterwards gets an exception rather
++     * than a new sender that would never be closed. One sender failing to close does not stop the
++     * others from being closed.
++     */
 +    @PreDestroy
-+    public void closeSenders() {
-+        senders.values().forEach(ServiceBusSenderClient::close);
++    public synchronized void closeSenders() {
++        closed = true;
++        senders.forEach((queueName, sender) -> {
++            try {
++                sender.close();
++            } catch (RuntimeException e) {
++                log.warn("Failed to close Service Bus sender for queue {}", queueName, e);
++            }
++        });
 +        senders.clear();
++    }
++
++    private ServiceBusClientBuilder senderBuilder() {
++        if (sharedSenderBuilder == null) {
++            sharedSenderBuilder = clientBuilder();
++        }
++        return sharedSenderBuilder;
      }
  
      public ServiceBusClientBuilder.ServiceBusProcessorClientBuilder processorClientBuilder(final String queueName) {
 diff --git a/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientService.java b/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientService.java
-index 638608c..e53ca87 100644
+index 638608c..ecf1615 100644
 --- a/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientService.java
 +++ b/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientService.java
-@@ -44,7 +44,6 @@ public class ServiceBusClientService {
+@@ -3,7 +3,6 @@ package uk.gov.hmcts.cp.servicebus.services;
+ import com.azure.messaging.servicebus.ServiceBusMessage;
+ import com.azure.messaging.servicebus.ServiceBusReceivedMessage;
+ import com.azure.messaging.servicebus.ServiceBusReceiverClient;
+-import com.azure.messaging.servicebus.ServiceBusSenderClient;
+ import lombok.AllArgsConstructor;
+ import lombok.extern.slf4j.Slf4j;
+ import org.slf4j.MDC;
+@@ -37,14 +36,12 @@ public class ServiceBusClientService {
+     private final ServiceBusRetryService retryService;
+ 
+     public void queueMessage(final String queueName, final String targetUrl, final String messageString, final int failureCount) {
+-        final ServiceBusSenderClient serviceBusSenderClient = clientFactory.senderClient(queueName);
+         final UUID correlationId = UUID.fromString(MDC.get(CORRELATION_ID_KEY));
+         final ServiceBusWrappedMessage wrappedMessage = wrapperMapper.newWrapper(correlationId, failureCount, targetUrl, messageString);
+         final OffsetDateTime nextTryTime = retryService.getNextTryTime(failureCount);
          final ServiceBusMessage serviceBusMessage = mapper.newMessage(jsonMapper.toJson(wrappedMessage), nextTryTime);
          log.info("Sending message to queue {} ...", queueName);
-         serviceBusSenderClient.sendMessage(serviceBusMessage);
+-        serviceBusSenderClient.sendMessage(serviceBusMessage);
 -        serviceBusSenderClient.close();
++        clientFactory.sendMessage(queueName, serviceBusMessage);
          log.info("Sent message to queue:{} with failCount:{} nextTryTime:{}", queueName, failureCount, nextTryTime);
      }
  
+diff --git a/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusProcessorService.java b/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusProcessorService.java
+index 23a85e0..a665ccd 100644
+--- a/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusProcessorService.java
++++ b/src/main/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusProcessorService.java
+@@ -5,6 +5,7 @@ import com.azure.messaging.servicebus.ServiceBusProcessorClient;
+ import com.azure.messaging.servicebus.ServiceBusReceivedMessageContext;
+ import org.springframework.web.client.HttpClientErrorException;
+ import jakarta.annotation.PostConstruct;
++import jakarta.annotation.PreDestroy;
+ import lombok.RequiredArgsConstructor;
+ import lombok.SneakyThrows;
+ import lombok.extern.slf4j.Slf4j;
+@@ -17,6 +18,7 @@ import uk.gov.hmcts.cp.subscription.services.JsonMapper;
+ 
+ import java.time.Duration;
+ import java.util.HashMap;
++import java.util.List;
+ import java.util.Map;
+ 
+ import static org.awaitility.Awaitility.await;
+@@ -65,6 +67,21 @@ public class ServiceBusProcessorService {
+         }
+     }
+ 
++    /**
++     * Stops the processors when the application shuts down, before ServiceBusClientFactory (which
++     * this service depends on) closes the senders their handlers use.
++     */
++    @PreDestroy
++    public void stopMessageProcessors() {
++        for (final String queueName : List.copyOf(processorClients.keySet())) {
++            try {
++                stopMessageProcessor(queueName);
++            } catch (RuntimeException e) {
++                log.warn("Failed to stop Service Bus processor {}", queueName, e);
++            }
++        }
++    }
++
+     public void stopMessageProcessor(final String queueName) {
+         final ServiceBusProcessorClient processorClient = processorClients.remove(queueName);
+         if (processorClient != null) {
+diff --git a/src/main/java/uk/gov/hmcts/cp/subscription/clients/CallbackClient.java b/src/main/java/uk/gov/hmcts/cp/subscription/clients/CallbackClient.java
+index 4b3ef71..c6b5a8a 100644
+--- a/src/main/java/uk/gov/hmcts/cp/subscription/clients/CallbackClient.java
++++ b/src/main/java/uk/gov/hmcts/cp/subscription/clients/CallbackClient.java
+@@ -1,7 +1,7 @@
+ package uk.gov.hmcts.cp.subscription.clients;
+ 
+-import lombok.AllArgsConstructor;
+ import lombok.extern.slf4j.Slf4j;
++import org.springframework.beans.factory.annotation.Qualifier;
+ import org.springframework.http.HttpEntity;
+ import org.springframework.http.HttpHeaders;
+ import org.springframework.stereotype.Service;
+@@ -16,12 +16,17 @@ import static uk.gov.hmcts.cp.subscription.model.EventNotificationPayloadWrapper
+ import static uk.gov.hmcts.cp.subscription.model.EventNotificationPayloadWrapper.SIGNATURE_HEADER;
+ 
+ @Service
+-@AllArgsConstructor
+ @Slf4j
+ public class CallbackClient {
+ 
+-    private JsonMapper jsonMapper;
+-    private RestTemplate restTemplate;
++    private final JsonMapper jsonMapper;
++    private final RestTemplate restTemplate;
++
++    public CallbackClient(final JsonMapper jsonMapper,
++                          @Qualifier("callbackRestTemplate") final RestTemplate restTemplate) {
++        this.jsonMapper = jsonMapper;
++        this.restTemplate = restTemplate;
++    }
+ 
+     public void sendNotification(final String url, final EventNotificationPayloadWrapper payloadWrapper) {
+         log.info("Sending notification to {}", url);
+diff --git a/src/main/java/uk/gov/hmcts/cp/subscription/clients/MaterialDocumentClient.java b/src/main/java/uk/gov/hmcts/cp/subscription/clients/MaterialDocumentClient.java
+index bc82f33..0ee6116 100644
+--- a/src/main/java/uk/gov/hmcts/cp/subscription/clients/MaterialDocumentClient.java
++++ b/src/main/java/uk/gov/hmcts/cp/subscription/clients/MaterialDocumentClient.java
+@@ -1,8 +1,8 @@
+ package uk.gov.hmcts.cp.subscription.clients;
+ 
+-import lombok.AllArgsConstructor;
+ import lombok.extern.slf4j.Slf4j;
+ import org.owasp.encoder.Encode;
++import org.springframework.beans.factory.annotation.Qualifier;
+ import org.springframework.http.HttpEntity;
+ import org.springframework.http.HttpHeaders;
+ import org.springframework.http.ResponseEntity;
+@@ -19,12 +19,15 @@ import static org.springframework.http.HttpMethod.GET;
+  * CodeQL SSRF alert for this class is suppressed via codeql-config.yml paths-ignore.
+  */
+ @Service
+-@AllArgsConstructor
+ @Slf4j
+ public class MaterialDocumentClient {
+ 
+     private final RestTemplate restTemplate;
+ 
++    public MaterialDocumentClient(@Qualifier("materialDocumentRestTemplate") final RestTemplate restTemplate) {
++        this.restTemplate = restTemplate;
++    }
++
+     public ResponseEntity<byte[]> getMaterialDocument(final URI uri) {
+         log.debug("getMaterialDocument uri:{}", Encode.forJava(uri.toString()));
+         return restTemplate.exchange(uri, GET, new HttpEntity<>(new HttpHeaders()), byte[].class);
 diff --git a/src/main/java/uk/gov/hmcts/cp/subscription/config/AppConfig.java b/src/main/java/uk/gov/hmcts/cp/subscription/config/AppConfig.java
-index 2e1c085..4f33195 100644
+index 2e1c085..5a33993 100644
 --- a/src/main/java/uk/gov/hmcts/cp/subscription/config/AppConfig.java
 +++ b/src/main/java/uk/gov/hmcts/cp/subscription/config/AppConfig.java
-@@ -3,6 +3,8 @@ package uk.gov.hmcts.cp.subscription.config;
+@@ -3,18 +3,24 @@ package uk.gov.hmcts.cp.subscription.config;
  import com.nimbusds.jose.jwk.source.JWKSource;
  import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
  import com.nimbusds.jose.proc.SecurityContext;
-+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.boot.http.client.HttpRedirects;
++import org.springframework.boot.http.client.JdkClientHttpRequestFactoryBuilder;
++import org.springframework.boot.http.client.autoconfigure.ClientHttpRequestFactoryBuilderCustomizer;
 +import org.springframework.boot.restclient.RestTemplateBuilder;
  import org.springframework.context.annotation.Bean;
  import org.springframework.context.annotation.Configuration;
++import org.springframework.context.annotation.Primary;
  import org.springframework.web.client.RestTemplate;
-@@ -11,10 +13,10 @@ import uk.gov.hmcts.cp.auth.EntraTokenValidator;
+ import uk.gov.hmcts.cp.auth.EntraAuthProperties;
+ import uk.gov.hmcts.cp.auth.EntraTokenValidator;
  import uk.gov.hmcts.cp.subscription.services.ClockService;
  
  import java.net.MalformedURLException;
@@ -90,94 +259,287 @@ index 2e1c085..4f33195 100644
  
  @Configuration
  public class AppConfig {
-@@ -49,11 +51,21 @@ public class AppConfig {
+@@ -49,11 +55,58 @@ public class AppConfig {
          return new EntraTokenValidator(authProperties, entraJwkSource);
      }
  
 +    /**
 +     * A bare {@code new RestTemplate()} uses HttpURLConnection, which keeps at most 5 idle connections
 +     * per host: under concurrent load the rest are closed after each call, and their TIME_WAIT sockets
-+     * exhaust the ephemeral port range ("Cannot assign requested address"). The JDK HttpClient pools
-+     * and reuses connections; HTTP/1.1 avoids an h2c upgrade attempt on plain-http backends. Building
-+     * from RestTemplateBuilder also applies the spring.http.clients timeouts.
++     * exhaust the ephemeral port range ("Cannot assign requested address"). The JDK HttpClient
++     * (spring.http.clients.imperative.factory=jdk) pools and reuses connections; HTTP/1.1 avoids an h2c
++     * upgrade attempt on plain-http backends.
++     */
++    @Bean
++    public ClientHttpRequestFactoryBuilderCustomizer<JdkClientHttpRequestFactoryBuilder> http11() {
++        return builder -> builder.withHttpClientCustomizer(httpClient -> httpClient.version(HttpClient.Version.HTTP_1_1));
++    }
++
++    /**
++     * Material metadata and content URL lookups (GET). Built from RestTemplateBuilder, so the
++     * spring.http.clients timeouts and redirect setting apply: a GET follows redirects, as
++     * HttpURLConnection did.
 +     */
      @Bean
 -    public RestTemplate restTemplate(final OutboundTracingInterceptor outboundCorrelationIdInterceptor) {
 -        final RestTemplate restTemplate = new RestTemplate();
 -        restTemplate.setInterceptors(List.of(outboundCorrelationIdInterceptor));
 -        return restTemplate;
++    @Primary
 +    public RestTemplate restTemplate(final RestTemplateBuilder builder,
 +                                     final OutboundTracingInterceptor outboundCorrelationIdInterceptor) {
++        return builder.additionalInterceptors(outboundCorrelationIdInterceptor).build();
++    }
++
++    /**
++     * Subscriber callbacks (POST). Redirects are not followed: HttpURLConnection only followed them
++     * for GET, and the JDK client would otherwise re-send the notification to wherever a 307/308
++     * pointed, or turn it into a GET on a 301/302/303.
++     */
++    @Bean
++    public RestTemplate callbackRestTemplate(final RestTemplateBuilder builder,
++                                             final OutboundTracingInterceptor outboundCorrelationIdInterceptor) {
 +        return builder
-+                .requestFactoryBuilder(ClientHttpRequestFactoryBuilder.jdk()
-+                        .withHttpClientCustomizer(httpClient -> httpClient.version(HttpClient.Version.HTTP_1_1)))
++                .redirects(HttpRedirects.DONT_FOLLOW)
++                .additionalInterceptors(outboundCorrelationIdInterceptor)
++                .build();
++    }
++
++    /**
++     * The document download (GET of the content URL Material returns). The JDK client's read timeout
++     * covers the whole exchange, body included, so this one is longer than the 30 s for the small
++     * Material lookups: a large PDF on a slow link must not be cut off.
++     */
++    @Bean
++    public RestTemplate materialDocumentRestTemplate(
++            final RestTemplateBuilder builder,
++            final OutboundTracingInterceptor outboundCorrelationIdInterceptor,
++            @Value("${material-client.document-read-timeout:5m}") final Duration documentReadTimeout) {
++        return builder
++                .readTimeout(documentReadTimeout)
 +                .additionalInterceptors(outboundCorrelationIdInterceptor)
 +                .build();
      }
  
      @Bean
 diff --git a/src/main/resources/application.yaml b/src/main/resources/application.yaml
-index 5edb6d5..67dad61 100644
+index 5edb6d5..ff9ff90 100644
 --- a/src/main/resources/application.yaml
 +++ b/src/main/resources/application.yaml
-@@ -10,6 +10,11 @@ spring:
+@@ -10,6 +10,15 @@ spring:
      exclude:
        - org.springframework.boot.jms.autoconfigure.JmsAutoConfiguration
        - org.springframework.boot.artemis.autoconfigure.ArtemisAutoConfiguration
 +  http:
 +    clients:
++      imperative:
++        factory: jdk
 +      connect-timeout: ${HTTP_CLIENT_CONNECT_TIMEOUT:10s}
++      # The JDK client's read timeout covers the whole exchange, body included.
 +      read-timeout: ${HTTP_CLIENT_READ_TIMEOUT:30s}
++      # For the Material GETs; the callback client does not follow redirects (AppConfig).
 +      redirects: follow-when-possible
    jpa:
      open-in-view: false
    datasource:
+@@ -26,6 +35,7 @@ spring:
+ material-client:
+   url: ${MATERIAL_CLIENT_URL:http://localhost:8081}
+   cjscppuid: ${CJSCPPUID:00000000-0000-0000-0000-000000000000}
++  document-read-timeout: ${HTTP_CLIENT_DOCUMENT_READ_TIMEOUT:5m}
+ 
+ service-bus:
+   # Emulator vs Azure is detected automatically from the connection string (https = Azure, sb:// = emulator)
+diff --git a/src/test/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientFactoryTest.java b/src/test/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientFactoryTest.java
+index 8f09485..f59dcf4 100644
+--- a/src/test/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientFactoryTest.java
++++ b/src/test/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientFactoryTest.java
+@@ -1,14 +1,21 @@
+ package uk.gov.hmcts.cp.servicebus.services;
+ 
++import com.azure.messaging.servicebus.ServiceBusMessage;
+ import com.azure.messaging.servicebus.ServiceBusReceiverClient;
+ import com.azure.messaging.servicebus.ServiceBusSenderClient;
+ import org.junit.jupiter.api.Test;
++import org.springframework.test.util.ReflectionTestUtils;
+ import uk.gov.hmcts.cp.servicebus.config.ServiceBusProperties;
+ import uk.gov.hmcts.cp.vault.VaultServiceProperties;
+ 
++import java.util.Map;
+ import java.util.UUID;
+ 
+ import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++import static org.mockito.Mockito.doThrow;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.verify;
+ 
+ class ServiceBusClientFactoryTest {
+ 
+@@ -21,15 +28,45 @@ class ServiceBusClientFactoryTest {
+         return new VaultServiceProperties(false, "https://vault.example.com/", CLIENT_ID);
+     }
+ 
+-    @Test
+-    void senderClient_buildsNonNullClientUsingEmulatorConnectionString() {
++    private static ServiceBusClientFactory emulatorFactory() {
+         final ServiceBusProperties properties = new ServiceBusProperties(EMULATOR_ADMIN, EMULATOR_MESSAGING, 5);
+-        final ServiceBusClientFactory factory = new ServiceBusClientFactory(properties, vaultProperties());
+-        try (ServiceBusSenderClient sender = factory.senderClient("test-queue")) {
++        return new ServiceBusClientFactory(properties, vaultProperties());
++    }
++
++    @Test
++    void senderClient_isCreatedOncePerQueueAndReused() {
++        final ServiceBusClientFactory factory = emulatorFactory();
++        try {
++            final ServiceBusSenderClient sender = factory.senderClient("test-queue");
+             assertThat(sender).isNotNull();
++            assertThat(factory.senderClient("test-queue")).isSameAs(sender);
++            assertThat(factory.senderClient("other-queue")).isNotSameAs(sender);
++        } finally {
++            factory.closeSenders();
+         }
+     }
+ 
++    @Test
++    void closeSenders_closesEverySenderEvenWhenOneFails_andRefusesNewOnes() {
++        final ServiceBusClientFactory factory = emulatorFactory();
++        final ServiceBusSenderClient failing = mock(ServiceBusSenderClient.class);
++        final ServiceBusSenderClient other = mock(ServiceBusSenderClient.class);
++        doThrow(new IllegalStateException("link already closed")).when(failing).close();
++        @SuppressWarnings("unchecked")
++        final Map<String, ServiceBusSenderClient> senders =
++                (Map<String, ServiceBusSenderClient>) ReflectionTestUtils.getField(factory, "senders");
++        senders.put("a", failing);
++        senders.put("b", other);
++
++        factory.closeSenders();
++
++        verify(failing).close();
++        verify(other).close();
++        assertThatThrownBy(() -> factory.sendMessage("a", new ServiceBusMessage("x")))
++                .isInstanceOf(IllegalStateException.class)
++                .hasMessageContaining("shutting down");
++    }
++
+     @Test
+     void processorClientBuilder_returnsNonNullBuilderForEmulatorQueue() {
+         final ServiceBusProperties properties = new ServiceBusProperties(EMULATOR_ADMIN, EMULATOR_MESSAGING, 5);
 diff --git a/src/test/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientServiceTest.java b/src/test/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientServiceTest.java
-index caff39c..ee0f407 100644
+index caff39c..aeca723 100644
 --- a/src/test/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientServiceTest.java
 +++ b/src/test/java/uk/gov/hmcts/cp/servicebus/services/ServiceBusClientServiceTest.java
-@@ -26,6 +26,7 @@ import static org.mockito.ArgumentMatchers.any;
- import static org.mockito.ArgumentMatchers.anyInt;
- import static org.mockito.Mockito.lenient;
- import static org.mockito.Mockito.mock;
-+import static org.mockito.Mockito.never;
- import static org.mockito.Mockito.verify;
- import static org.mockito.Mockito.when;
- import static uk.gov.hmcts.cp.filters.TracingFilter.CORRELATION_ID_KEY;
-@@ -71,7 +72,7 @@ class ServiceBusClientServiceTest {
+@@ -4,7 +4,6 @@ import com.azure.core.util.IterableStream;
+ import com.azure.messaging.servicebus.ServiceBusMessage;
+ import com.azure.messaging.servicebus.ServiceBusReceivedMessage;
+ import com.azure.messaging.servicebus.ServiceBusReceiverClient;
+-import com.azure.messaging.servicebus.ServiceBusSenderClient;
+ import org.junit.jupiter.api.Test;
+ import org.junit.jupiter.api.extension.ExtendWith;
+ import org.mockito.InjectMocks;
+@@ -48,8 +47,6 @@ class ServiceBusClientServiceTest {
+     @InjectMocks
+     ServiceBusClientService clientService;
+ 
+-    @Mock
+-    ServiceBusSenderClient senderClient;
+     @Mock
+     ServiceBusReceiverClient receiverClient;
+ 
+@@ -62,7 +59,6 @@ class ServiceBusClientServiceTest {
+     void queue_message_should_pass_to_queue() {
+         UUID correlationId = UUID.randomUUID();
+         MDC.put(CORRELATION_ID_KEY, correlationId.toString());
+-        when(clientFactory.senderClient(NOTIFICATIONS_INBOUND_QUEUE)).thenReturn(senderClient);
+         when(wrapperMapper.newWrapper(correlationId, 1, callbackUrl, "message")).thenReturn(wrappedMessage);
+         when(jsonMapper.toJson(wrappedMessage)).thenReturn("wrapped-message");
+         when(retryService.getNextTryTime(1)).thenReturn(nextTryTime);
+@@ -70,8 +66,7 @@ class ServiceBusClientServiceTest {
+ 
          clientService.queueMessage(NOTIFICATIONS_INBOUND_QUEUE, callbackUrl, "message", 1);
  
-         verify(senderClient).sendMessage(serviceBusMessage);
+-        verify(senderClient).sendMessage(serviceBusMessage);
 -        verify(senderClient).close();
-+        verify(senderClient, never()).close();
++        verify(clientFactory).sendMessage(NOTIFICATIONS_INBOUND_QUEUE, serviceBusMessage);
          MDC.remove("correlationId");
      }
  
 diff --git a/src/test/java/uk/gov/hmcts/cp/subscription/config/IgnoreSSLCertificatesForWiremockTest.java b/src/test/java/uk/gov/hmcts/cp/subscription/config/IgnoreSSLCertificatesForWiremockTest.java
-index 6dee53d..0ad9006 100644
+index 6dee53d..107d645 100644
 --- a/src/test/java/uk/gov/hmcts/cp/subscription/config/IgnoreSSLCertificatesForWiremockTest.java
 +++ b/src/test/java/uk/gov/hmcts/cp/subscription/config/IgnoreSSLCertificatesForWiremockTest.java
-@@ -1,6 +1,7 @@
+@@ -1,12 +1,16 @@
  package uk.gov.hmcts.cp.subscription.config;
  
 -import jakarta.annotation.PostConstruct;
-+import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
++import org.springframework.boot.http.client.JdkClientHttpRequestFactoryBuilder;
++import org.springframework.boot.http.client.autoconfigure.ClientHttpRequestFactoryBuilderCustomizer;
 +import org.springframework.context.annotation.Bean;
  import org.springframework.context.annotation.Configuration;
  
- import javax.net.ssl.HttpsURLConnection;
-@@ -21,6 +22,10 @@ import java.security.cert.X509Certificate;
+-import javax.net.ssl.HttpsURLConnection;
+ import javax.net.ssl.SSLContext;
++import javax.net.ssl.SSLEngine;
+ import javax.net.ssl.TrustManager;
+-import javax.net.ssl.X509TrustManager;
++import javax.net.ssl.X509ExtendedTrustManager;
++import java.net.Socket;
++import java.security.GeneralSecurityException;
+ import java.security.SecureRandom;
+ import java.security.cert.CertificateException;
+ import java.security.cert.X509Certificate;
+@@ -21,33 +25,62 @@ import java.security.cert.X509Certificate;
   * a) Use a pattern of "pattern: '^https?://.*$'" which makes the "s" optional thus allow http in Test
   * b) Add the wiremock certificate to our Test trust store
   * c) Add this config to ignore SSL certs - Which we have gone with here
 + *
-+ * The RestTemplate uses the JDK HttpClient, which takes the JVM default SSLContext when it is built
-+ * and ignores the HttpsURLConnection defaults. So the default SSLContext is replaced too, from a
-+ * BeanFactoryPostProcessor so that it happens before any bean (and so any client) is created.
++ * Only the application's own HTTP clients are affected: the trust-all SSLContext is given to the JDK
++ * HttpClient that RestTemplateBuilder builds, and nothing JVM-wide (default SSLContext, system
++ * properties) is changed. The trust manager is an X509ExtendedTrustManager, which is where the JDK
++ * client's host name check happens, so WireMock's certificate is accepted for localhost too.
   */
  @Configuration
  public class IgnoreSSLCertificatesForWiremockTest {
-@@ -43,11 +48,19 @@ public class IgnoreSSLCertificatesForWiremockTest {
+ 
+-    private static final X509TrustManager TRUST_ALL = new X509TrustManager() {
++    private static final X509ExtendedTrustManager TRUST_ALL = new X509ExtendedTrustManager() {
++        @Override
++        public void checkClientTrusted(final X509Certificate[] chain, final String authType) {
++        }
++
++        @Override
++        public void checkClientTrusted(final X509Certificate[] chain, final String authType, final Socket socket) {
++        }
++
+         @Override
+-        public void checkClientTrusted(X509Certificate[] chain, String authType) {
++        public void checkClientTrusted(final X509Certificate[] chain, final String authType, final SSLEngine engine) {
+         }
+ 
+         @Override
+-        public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
++        public void checkServerTrusted(final X509Certificate[] chain, final String authType) throws CertificateException {
+             if (chain == null || chain.length == 0) {
+                 throw new CertificateException("No server certificates");
+             }
+         }
+ 
++        @Override
++        public void checkServerTrusted(final X509Certificate[] chain, final String authType, final Socket socket)
++                throws CertificateException {
++            checkServerTrusted(chain, authType);
++        }
++
++        @Override
++        public void checkServerTrusted(final X509Certificate[] chain, final String authType, final SSLEngine engine)
++                throws CertificateException {
++            checkServerTrusted(chain, authType);
++        }
++
+         @Override
+         public X509Certificate[] getAcceptedIssuers() {
+             return new X509Certificate[0];
          }
      };
  
@@ -188,18 +550,107 @@ index 6dee53d..0ad9006 100644
 -        HttpsURLConnection.setDefaultSSLSocketFactory(ssl.getSocketFactory());
 -        HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);
 +    @Bean
-+    public static BeanFactoryPostProcessor trustAllSsl() {
-+        return beanFactory -> {
-+            try {
-+                var ssl = SSLContext.getInstance("TLS");
-+                ssl.init(null, new TrustManager[]{TRUST_ALL}, new SecureRandom());
-+                SSLContext.setDefault(ssl);
-+                HttpsURLConnection.setDefaultSSLSocketFactory(ssl.getSocketFactory());
-+                HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);
-+                System.setProperty("jdk.internal.httpclient.disableHostnameVerification", "true");
-+            } catch (Exception e) {
-+                throw new IllegalStateException("Could not install the test trust-all SSLContext", e);
-+            }
-+        };
++    public ClientHttpRequestFactoryBuilderCustomizer<JdkClientHttpRequestFactoryBuilder> trustAllSsl() {
++        final SSLContext ssl;
++        try {
++            ssl = SSLContext.getInstance("TLS");
++            ssl.init(null, new TrustManager[]{TRUST_ALL}, new SecureRandom());
++        } catch (GeneralSecurityException e) {
++            throw new IllegalStateException("Could not create the test trust-all SSLContext", e);
++        }
++        return builder -> builder.withHttpClientCustomizer(httpClient -> httpClient.sslContext(ssl));
      }
  }
+diff --git a/src/test/java/uk/gov/hmcts/cp/subscription/config/AppConfigRestTemplateTest.java b/src/test/java/uk/gov/hmcts/cp/subscription/config/AppConfigRestTemplateTest.java
+new file mode 100644
+index 0000000..97beb5a
+--- /dev/null
++++ b/src/test/java/uk/gov/hmcts/cp/subscription/config/AppConfigRestTemplateTest.java
+@@ -0,0 +1,87 @@
++package uk.gov.hmcts.cp.subscription.config;
++
++import com.github.tomakehurst.wiremock.WireMockServer;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
++import org.springframework.boot.http.client.HttpRedirects;
++import org.springframework.boot.restclient.RestTemplateBuilder;
++import org.springframework.http.HttpEntity;
++import org.springframework.http.HttpMethod;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++import org.springframework.web.client.ResourceAccessException;
++import org.springframework.web.client.RestTemplate;
++
++import java.time.Duration;
++
++import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
++import static com.github.tomakehurst.wiremock.client.WireMock.any;
++import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
++import static com.github.tomakehurst.wiremock.client.WireMock.get;
++import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
++import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++
++/**
++ * The RestTemplates keep the semantics of the HttpURLConnection-based RestTemplate they replaced:
++ * a GET follows redirects, a callback POST does not. The document download has a longer read
++ * timeout than the Material lookups, because the JDK client's read timeout covers the body too.
++ */
++class AppConfigRestTemplateTest {
++
++    private final AppConfig appConfig = new AppConfig();
++    private final OutboundTracingInterceptor interceptor = new OutboundTracingInterceptor();
++    private WireMockServer server;
++
++    @BeforeEach
++    void start() {
++        server = new WireMockServer(wireMockConfig().dynamicPort());
++        server.start();
++        server.stubFor(any(urlEqualTo("/redirect")).willReturn(aResponse().withStatus(302).withHeader("Location", "/landed")));
++        server.stubFor(any(urlEqualTo("/landed")).willReturn(aResponse().withStatus(200).withBody("landed")));
++        server.stubFor(get(urlEqualTo("/slow")).willReturn(aResponse().withStatus(200).withBody("pdf").withFixedDelay(1_500)));
++    }
++
++    @AfterEach
++    void stop() {
++        server.stop();
++    }
++
++    /** As spring.http.clients configures it in application.yaml, with a short read timeout for the test. */
++    private RestTemplateBuilder builder() {
++        return new RestTemplateBuilder()
++                .requestFactoryBuilder(ClientHttpRequestFactoryBuilder.jdk())
++                .connectTimeout(Duration.ofSeconds(10))
++                .readTimeout(Duration.ofMillis(500))
++                .redirects(HttpRedirects.FOLLOW_WHEN_POSSIBLE);
++    }
++
++    @Test
++    void material_template_follows_a_get_redirect() {
++        final RestTemplate restTemplate = appConfig.restTemplate(builder(), interceptor);
++        final ResponseEntity<String> response = restTemplate.getForEntity(server.baseUrl() + "/redirect", String.class);
++        assertThat(response.getBody()).isEqualTo("landed");
++    }
++
++    @Test
++    void callback_template_does_not_follow_a_post_redirect() {
++        final RestTemplate restTemplate = appConfig.callbackRestTemplate(builder(), interceptor);
++        final ResponseEntity<String> response = restTemplate.exchange(
++                server.baseUrl() + "/redirect", HttpMethod.POST, new HttpEntity<>("{}"), String.class);
++        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
++        server.verify(0, anyRequestedFor(urlEqualTo("/landed")));
++    }
++
++    @Test
++    void document_template_has_its_own_longer_read_timeout() {
++        final RestTemplate material = appConfig.restTemplate(builder(), interceptor);
++        assertThatThrownBy(() -> material.getForEntity(server.baseUrl() + "/slow", byte[].class))
++                .isInstanceOf(ResourceAccessException.class);
++
++        final RestTemplate document = appConfig.materialDocumentRestTemplate(builder(), interceptor, Duration.ofSeconds(5));
++        assertThat(document.getForEntity(server.baseUrl() + "/slow", byte[].class).getBody()).isEqualTo("pdf".getBytes());
++    }
++}

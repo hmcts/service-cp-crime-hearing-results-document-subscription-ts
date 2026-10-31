@@ -72,7 +72,9 @@ Deliberate differences:
 - `/event-types` is ordered by id. Java returns rows in Postgres heap order, which after migration
   V1.008's updates puts ids 17, 21, 22, 23, 26 and 27 last.
 - An unsupported method such as PATCH returns 404 (Java returns 500).
-- Timestamps have millisecond precision (Java writes up to nanoseconds).
+- Timestamps the port generates (the `createdAt`/`updatedAt` of a create or update response, audit
+  timestamps) have millisecond precision; Java's have up to nanoseconds. Stored timestamps are
+  returned with the microseconds Postgres keeps, as Java returns them.
 - The HMAC signature is compared in constant time (Java used `String.equals`).
 - If sending the RESPONSE audit message fails, the Java audit library runs the request handler a
   second time (so a create can run twice). The port does not re-run the handler.
@@ -97,21 +99,42 @@ Kept so that behaviour stays identical; each should be fixed in both.
 - An event without `custodyEstablishmentDetails` fails on every retry, 108 times in all.
 - Retries are not idempotent: each retry of an inbound event creates a new `documentId` and so new
   notifications.
+- `POST /notifications` with an empty `X-Correlation-Id` header is accepted by the header check
+  (Spring treats it as absent) but then fails when the event is queued (`UUID.fromString("")`), so
+  a known event type gets 400 `Invalid UUID string: ` and an unknown one 202.
+- Path ids and the `X-Correlation-Id` header are parsed with `UUID.fromString`, which accepts
+  non-canonical forms such as `1-1-1-1-1` (read as `00000001-0001-0001-0001-000000000001`).
+- `timestamp` also accepts epoch seconds, as a number or a numeric string (Jackson's
+  `InstantDeserializer`); a number too large for a `long` is a 400.
+- With the audit broker down, every audited request waits about 2 s for the library to try the
+  broker again before it is served (or refused with block-on-failure). The port waits up to 3 s
+  (one retry interval and a second, so that failover to the second broker still completes).
 
 ## Java fixes
 
 On branch `fix/pooled-clients` in the Java repo:
 
 - `AppConfig` built `new RestTemplate()`, which uses `HttpURLConnection` and exhausts ephemeral
-  ports under load (found in the small comparison). It now builds from `RestTemplateBuilder` with
-  the JDK `HttpClient`, `spring.http.clients` timeouts and redirects.
+  ports under load (found in the small comparison). The RestTemplates are now built from
+  `RestTemplateBuilder` on the JDK `HttpClient` (`spring.http.clients.imperative.factory: jdk`,
+  HTTP/1.1 through a `ClientHttpRequestFactoryBuilderCustomizer`), with the `spring.http.clients`
+  timeouts. There are three, so that each keeps the behaviour it had: the Material lookups (GET,
+  redirects followed, 30 s read timeout), the subscriber callbacks (POST, redirects not followed, as
+  `HttpURLConnection` never followed them for a POST) and the document download (GET, 5-minute read
+  timeout, `HTTP_CLIENT_DOCUMENT_READ_TIMEOUT`, because the JDK client's read timeout covers the
+  whole body).
 - `ServiceBusClientService` opened and closed a Service Bus sender for every message. Senders are now
-  cached per queue and closed on shutdown.
+  cached per queue inside `ServiceBusClientFactory` (`sendMessage(queue, message)`; the senders are
+  not handed out, so no caller can close a shared one), built from one builder so they share one
+  AMQP connection, and closed on shutdown after the processors are stopped, each in its own
+  try/catch; after that the factory refuses to create new ones.
 - `IgnoreSSLCertificatesForWiremockTest` (test only) trusted WireMock's certificate only for
-  `HttpsURLConnection`. It now also sets the JVM default `SSLContext`, which the JDK `HttpClient` uses.
+  `HttpsURLConnection`. It now gives a trust-all `SSLContext` to the application's JDK `HttpClient`
+  through a `ClientHttpRequestFactoryBuilderCustomizer`, without changing JVM-wide defaults.
 
-With these, all 382 Java tests pass (2 skipped) against the local stack, and PMD reports the same 7
-existing violations as on `main`.
+With these, all 387 Java tests pass (1 skipped) against the local stack, and PMD reports 6
+violations, none of them in lines the branch adds (the README previously recorded 7 on `main`). The branch's changes are
+kept as [`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch).
 
 ## Benchmarks and code comparison
 

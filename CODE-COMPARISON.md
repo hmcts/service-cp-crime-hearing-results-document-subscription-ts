@@ -153,6 +153,50 @@ done:
 - **Kept as differences** (README): callback URLs are not re-encoded as URI templates, the 1 MiB
   body limit, and the missing Micrometer metrics.
 
+## Found by the second review
+
+A second review (2026-10-31) listed ten findings on the port. Each was first sent to the running
+Java service (`hrds-java:original`) with the same input:
+
+- **Timestamps (two findings, and more found by probing).** The port parsed `timestamp` with `Date`,
+  which rolls impossible dates over (`2024-02-30` became 1 March; Java: 400), accepted `HH:mm`
+  without seconds and offsets beyond ±18:00 (Java: 400), and refused epoch seconds, which Jackson's
+  `InstantDeserializer` accepts as a number or numeric string (`1730368800.5`, with nanoseconds read
+  exactly from the request text). `src/time.ts` now follows Jackson and `ISO_INSTANT`; 8,206
+  generated values give the same result and output as the Java service's jars.
+- **Empty `X-Correlation-Id`.** Spring treats an empty optional header as absent; the port answered
+  400. Now the same, including what follows in Java: the queue stage fails on `UUID.fromString("")`
+  (400 for a known event type, 202 for an unknown one), and an empty header is sent on outbound
+  calls. Probing also showed Spring and the audit library parse ids with `UUID.fromString`, which
+  accepts `1-1-1-1-1`; path ids, the header, `azp` and audit correlation ids now use the same rules
+  and messages (`src/uuid.ts`, checked on 2,997 inputs).
+- **Microseconds.** A subscription Java wrote returns `createdAt` with microseconds from Java; the
+  port read `timestamp` columns as `Date` and returned milliseconds. They are now read as text.
+- **Flyway.** `baseline-on-migrate: true` is set in Java: a non-empty schema without history is
+  baselined at version 1. The migrator now does the same, ignores migrations applied by a newer
+  release, and refuses an out-of-order pending migration (all three checked by starting the Java
+  image against the same databases).
+- **JWKS refresh.** After the cache TTL, a failing JWKS endpoint made every request wait for a new
+  attempt (15 s timeout). The cache now follows the Nimbus source Java builds: one fetch per 30 s,
+  the last keys kept for another TTL after a failed refresh, refresh-ahead in the last 30 s, and
+  Nimbus's 500 ms HTTP timeouts.
+- **Audit with the broker down.** Java answered audited requests after about 2 s; the port waited the
+  15 s call timeout (once: the RESPONSE message is skipped when REQUEST fails). A send now fails
+  after 3 s when there is no connection (one retry interval and a second, so that failover to
+  the second broker still completes). The connectivity probe also closes a socket that never
+  finished connecting.
+- **Key Vault lookups** for the subscribers of an event are now made together. Messages are still
+  queued one at a time in subscriber order, and a failure stops at the same subscriber as in Java.
+- **Duplicate lookup.** The subscription routes no longer check the subscription before the service
+  loads it again; the 404 still comes before event-type validation.
+- **Timeouts.** The document download has its own 5-minute timeout (`MATERIAL_DOCUMENT_TIMEOUT_MS`),
+  as the Java fix now does, instead of the 30 s of the Material lookups.
+
+After these, the TS suite has 216 tests (all passing with the Artemis and Service Bus tests on); the
+Java fix branch has 387 (1 skipped). The line counts and coverage above are from 2026-10-28 and were
+not measured again. The parity checks still match: 53/53 responses and 54/54 audit messages against
+both Java images, and 10/10 events through the queues.
+
 ## Re-running
 
 ```sh

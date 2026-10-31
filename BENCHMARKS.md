@@ -8,7 +8,10 @@ emulator, WireMock for Material and callbacks, Artemis for audit):
 - **Java fixed**: `hrds-java:fixed`, the same with the pooled-client fixes from branch
   `fix/pooled-clients` ([`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch)):
   `RestTemplate` from `RestTemplateBuilder` with the JDK `HttpClient`, and Service Bus senders
-  cached per queue instead of opened and closed per message.
+  cached per queue instead of opened and closed per message. These runs used the branch as it was
+  on 2026-10-27. A later review (2026-10-31) split the `RestTemplate` in three (callbacks no longer
+  follow redirects, the document download has a 5-minute timeout), made the senders share one
+  connection and shut them down after the processors; that version was not benchmarked again.
 - **TypeScript**: `hrds-ts:latest`, this repository.
 
 | | Java | TypeScript |
