@@ -1,8 +1,8 @@
 # Java vs TypeScript: code size, tests and coverage
 
-Measured on 2026-10-28 against `service-cp-crime-hearing-results-document-subscription` at `main`
+Java measured on 2026-10-28 against `service-cp-crime-hearing-results-document-subscription` at `main`
 (c8b083f), without the pooled-client fixes (they change three classes and do not change the counts
-below in any material way). Performance figures are in [BENCHMARKS.md](BENCHMARKS.md).
+below in any material way). TS figures re-measured on 2026-10-31, after the second review. Performance figures are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Lines of code
 
@@ -12,23 +12,23 @@ SQL migrations are the same 16 files in both and are not counted.
 
 | | Java files | Java code (with comments) | TS files | TS code (with comments) |
 |---|---|---|---|---|
-| Production code | 84 | 3,060 (3,290) | 32 | 2,705 (2,944) |
+| Production code | 84 | 3,060 (3,290) | 33 | 3,107 (3,422) |
 | Config | `application.yaml`, `logback.xml` | 119 | in `config.ts` / `logger.ts` | — |
-| Unit + integration tests | 94 | 6,696 (6,836) | 10 | 1,451 (1,481) |
-| Test helpers | (in test classes and base classes) | | 5 | 288 (295) |
+| Unit + integration tests | 94 | 6,696 (6,836) | 11 | 1,866 (1,914) |
+| Test helpers | (in test classes and base classes) | | 5 | 297 (305) |
 | API tests (docker-compose) | 10 | 602 (754) | — | — |
 | Parity and benchmark scripts | — | | 11 | 984 |
-| **Test : production ratio** | | **2.2 : 1** | | **0.6 : 1** |
+| **Test : production ratio** | | **2.2 : 1** | | **0.7 : 1** |
 
-Production code is 12% smaller in TS, and in 32 files instead of 84. Most of the difference is
+Production code is about the same size in TS (2% larger), in 33 files instead of 84. It was 12% smaller before the second review: matching Java exactly on timestamp parsing (Jackson's `InstantDeserializer`, `time.ts`), `UUID.fromString` (`uuid.ts`), Flyway's baseline and validation, and Nimbus's key-set caching added about 400 lines. Most of the difference is
 structure rather than language: the Java service has separate classes for each entity, repository,
 mapper, wrapper message, properties object and configuration bean, which in TS become plain object
 types, Kysely queries and one validated `Config`. Java gets several things from libraries or
-configuration that TS has to write: Flyway (TS has a 149-line compatible migrator), Bean Validation
+configuration that TS has to write: Flyway (TS has a compatible migrator, `db/migrate.ts`), Bean Validation
 messages (`validation.ts`) and Hibernate's `@Email` rules (`email.ts`), Spring's error formats, and the Service Bus processor's concurrency and
 lifecycle.
 
-Test code is a quarter of Java's while covering the same behaviour (below). The Java suite is mostly
+Test code is about a third of Java's while covering the same behaviour (below). The Java suite is mostly
 Spring Boot integration tests that each start an application context, plus Mockito unit tests per
 class that repeat much of the same ground. The TS tests are almost all HTTP-level tests against
 `app.inject()` with a real Postgres and stub servers for Material, callbacks and Entra keys, plus
@@ -46,11 +46,11 @@ integration tests against the real Artemis and Service Bus emulator.
 
 | | Java (JaCoCo) | TypeScript (V8) |
 |---|---|---|
-| Tests | 383 (1 skipped) | 138 |
-| Line coverage | 92.1% (1,026/1,114) | 87.7% (970/1,106) |
-| Line coverage, excluding entry points¹ | 92.3% (1,025/1,111) | 94.4% (970/1,027) |
-| Branch coverage | 75.3% (165/219) | 84.4% (537/636) |
-| Method / function coverage | 94.6% (263/278) | 88.9% (240/270) |
+| Tests | 383 (1 skipped) | 216 |
+| Line coverage | 92.1% (1,026/1,114) | 90.0% (1,202/1,336) |
+| Line coverage, excluding entry points¹ | 92.3% (1,025/1,111) | 95.7% (1,202/1,256) |
+| Branch coverage | 75.3% (165/219) | 85.9% (751/874) |
+| Method / function coverage | 94.6% (263/278) | 90.0% (279/310) |
 
 ¹ `Application.java`; `server.ts` and `jobs.ts`, which wire the services together and schedule the
 cron jobs. The TS tests build the app with `buildApp()` and call the job bodies directly, so they
@@ -58,7 +58,7 @@ never run these two files.
 
 The TS figures include the Artemis and Service Bus integration tests
 (`TEST_ARTEMIS_HOST=localhost TEST_SERVICE_BUS=1 npm run coverage`). Without them, line coverage
-is 79.7%: `service-bus.ts` has no other tests.
+is 84.1%: `service-bus.ts` has no other tests.
 
 Gaps that remain:
 
@@ -78,14 +78,14 @@ Tests by area. Java counts are executed tests from the JUnit reports; TS counts 
 
 | Area | Java | TS |
 |---|---|---|
-| Auth: Entra token validation, roles, client id, `AUTH_MODE` | 91 | 33 |
-| Subscriptions and event types (API, validation, storage) | 77 | 19 |
-| Notifications, documents, callbacks, Material, mock callback, purge | 83 | 21 |
+| Auth: Entra token validation, key-set caching, roles, client id, `AUTH_MODE` | 91 | 38 |
+| Subscriptions and event types (API, validation, storage) | 77 | 22 |
+| Notifications, documents, callbacks, Material, mock callback, purge | 83 | 31 |
 | Service Bus: send, process, retry, dead-letter, admin | 50 | 8 |
-| Audit to Artemis | 6 | 9 |
+| Audit to Artemis | 6 | 12 |
 | HMAC | 10 | 2 |
-| Errors, tracing, logging, actuator, config, migrations, formats | 65 | 46 |
-| **Total** | **382** | **138** |
+| Errors, tracing, logging, actuator, config, migrations, formats | 65 | 103 |
+| **Total** | **382** | **216** |
 
 On top of the tests, the parity scripts compare the two services directly: 53 API requests and 54
 audit messages (`scripts/parity-check.ts`) and 10 events through the queues to signed callbacks
@@ -193,8 +193,8 @@ Java service (`hrds-java:original`) with the same input:
   as the Java fix now does, instead of the 30 s of the Material lookups.
 
 After these, the TS suite has 216 tests (all passing with the Artemis and Service Bus tests on); the
-Java fix branch has 387 (1 skipped). The line counts and coverage above are from 2026-10-28 and were
-not measured again. The parity checks still match: 53/53 responses and 54/54 audit messages against
+Java fix branch has 387 (1 skipped). The TS line counts, coverage and test areas above were measured
+again after these changes; the Java figures are from `main`. The parity checks still match: 53/53 responses and 54/54 audit messages against
 both Java images, and 10/10 events through the queues.
 
 ## Re-running
