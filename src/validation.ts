@@ -1,6 +1,6 @@
 import { isValidEmail } from './email.js';
 import { badRequest } from './errors.js';
-import { toInstantString } from './time.js';
+import { instantFromJson, InstantParseError } from './time.js';
 
 // Request body checks equivalent to the Java service's Jackson binding plus Bean Validation on the
 // generated OpenAPI models, with GlobalExceptionHandler's messages. Two kinds of failure, as in
@@ -32,13 +32,21 @@ export interface EventPayload {
   payload?: Record<string, unknown>;
 }
 
-export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HTTPS_URL = /^https:\/\/.*$/;
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const NOT_NULL = 'must not be null';
 
 type Json = Record<string, unknown>;
+
+// The request text of each top-level number in a parsed JSON body (set by the JSON body parser), so
+// that numbers are read as exactly as Jackson reads them.
+export const NUMBER_SOURCES = Symbol('numberSources');
+
+function numberSource(json: Json, field: string): string | undefined {
+  return (json as { [NUMBER_SOURCES]?: Map<string, string> })[NUMBER_SOURCES]?.get(field);
+}
 
 class FieldErrors {
   private readonly messages: string[] = [];
@@ -100,7 +108,7 @@ export function parseEventPayload(body: unknown): EventPayload {
   const eventId = required('eventId', optionalUuid(json.eventId, 'eventId'));
   const hearingId = required('hearingId', optionalUuid(json.hearingId, 'hearingId'));
   const materialId = required('materialId', optionalUuid(json.materialId, 'materialId'));
-  const timestamp = required('timestamp', optionalInstant(json.timestamp, 'timestamp'));
+  const timestamp = required('timestamp', optionalInstant(json.timestamp, numberSource(json, 'timestamp')));
   const payload = optionalObject(json.payload, 'payload');
 
   const defendantJson = optionalObject(json.defendant, 'EventPayloadDefendant');
@@ -180,14 +188,15 @@ function optionalUuid(value: unknown, field: string): string | undefined {
   return text.toLowerCase();
 }
 
-function optionalInstant(value: unknown, field: string): string | undefined {
-  const text = optionalString(value, field);
-  if (text === undefined) return undefined;
-  const instant = toInstantString(text);
-  if (instant === undefined) {
-    throw notReadable(`Cannot deserialize value of type \`java.time.Instant\` from String "${text}"`);
+// Jackson's InstantDeserializer: ISO-8601 strings, epoch seconds as numbers or numeric strings, and
+// an empty string as null.
+function optionalInstant(value: unknown, source: string | undefined): string | undefined {
+  try {
+    return instantFromJson(value, source);
+  } catch (err) {
+    if (err instanceof InstantParseError) throw notReadable(err.message);
+    throw err;
   }
-  return instant;
 }
 
 function isLocalDate(value: string): boolean {

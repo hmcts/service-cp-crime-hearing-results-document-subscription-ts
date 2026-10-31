@@ -6,13 +6,19 @@ import {
   type ServiceBusReceiver,
   type ServiceBusSender,
 } from '@azure/service-bus';
-import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { HttpStatusError } from '../clients/http.js';
 import type { ServiceBusConfig } from '../config.js';
-import { currentCorrelationId, requestContext } from '../context.js';
+import { requestContext } from '../context.js';
 import type { Logger } from '../logger.js';
-import { processWithRetry, QUEUE_NAMES, retryDelayMs, type QueueSender, type WrappedMessage } from './queues.js';
+import {
+  processWithRetry,
+  queueCorrelationId,
+  QUEUE_NAMES,
+  retryDelayMs,
+  type QueueSender,
+  type WrappedMessage,
+} from './queues.js';
 
 // ServiceBusClientService, ServiceBusProcessorService, ServiceBusAdminService, DeadLetterPurgeService
 // and QueueSizeLogger.
@@ -56,8 +62,7 @@ export class ServiceBus implements QueueSender {
     failureCount: number,
   ): Promise<void> {
     const wrapped: WrappedMessage = {
-      // UUID.fromString(...).toString() in Java, so the id is lowercase from here on.
-      correlationId: (currentCorrelationId() ?? randomUUID()).toLowerCase(),
+      correlationId: queueCorrelationId(),
       failureCount,
       targetUrl,
       message,

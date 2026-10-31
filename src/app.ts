@@ -8,6 +8,8 @@ import { HttpStatusError } from './clients/http.js';
 import type { AuthConfig, Config } from './config.js';
 import { CORRELATION_ID_HEADER, requestContext, type RequestContext } from './context.js';
 import { HttpError, type ErrorCode } from './errors.js';
+import { javaUuid } from './uuid.js';
+import { NUMBER_SOURCES } from './validation.js';
 import { namedLogger, type Logger } from './logger.js';
 import type { Metrics } from './metrics.js';
 import { actuatorRoutes, type HealthCheck } from './routes/actuator.js';
@@ -63,6 +65,16 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   app.decorateRequest('context', null as unknown as RequestContext);
   // Every request body in the API is JSON; Spring answers anything else with 415.
   app.removeContentTypeParser('text/plain');
+  // Fastify's own JSON parser, plus the request text of each top-level number: Jackson reads
+  // numbers from that text (an epoch-seconds timestamp keeps its nanoseconds), JSON.parse rounds.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    void parseJson(request, body as string, (err, value) => {
+      if (!err) recordNumberSources(body as string, value);
+      done(err, value);
+    });
+  });
 
   // TracingFilter: a correlation id for every request except / and /actuator, taken from
   // X-Correlation-Id or generated, put on every log line and outbound call, and echoed back.
@@ -125,9 +137,11 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
         return reply.status(403).type('text/plain').send(reason);
       };
       if (detail === undefined) return block('No @AuditDetail annotation on handler');
-      const correlationId = request.context[CORRELATION_ID_HEADER];
-      if (!correlationId?.trim()) return block('Failed to find correlationId in header or MDC');
-      if (!isUuid(correlationId)) return block(`${CORRELATION_ID_HEADER} is not a valid UUID`);
+      const correlationHeader = request.context[CORRELATION_ID_HEADER];
+      if (!correlationHeader?.trim()) return block('Failed to find correlationId in header or MDC');
+      // The library logs and sends UUID.fromString(header).toString().
+      const correlationId = javaUuid(correlationHeader);
+      if (correlationId === undefined) return block(`${CORRELATION_ID_HEADER} is not a valid UUID`);
 
       request.auditMetadataId = randomUUID();
       try {
@@ -144,10 +158,12 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
       const detail = request.routeOptions.config.audit;
       if (!request.auditMetadataId || detail === undefined || detail === 'exclude') return payload;
       try {
-        logger.info(`Sending audit RESPONSE payload for correlationId:${request.context[CORRELATION_ID_HEADER]}`);
+        logger.info(
+          `Sending audit RESPONSE payload for correlationId:${javaUuid(request.context[CORRELATION_ID_HEADER]!)}`,
+        );
         await audit.send(auditMessage(request, detail, 'RESPONSE', reply.statusCode));
       } catch (err) {
-        auditLog.error({ err }, `Audit failed for ${request.context[CORRELATION_ID_HEADER]}`);
+        auditLog.error({ err }, `Audit failed for ${javaUuid(request.context[CORRELATION_ID_HEADER]!)}`);
         // The Java library re-runs the whole request at this point (see README, known issues).
         if (config.audit.blockOnFailure) {
           reply.status(403).type('text/plain');
@@ -195,7 +211,8 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     return buildAuditMessage(
       detail,
       {
-        correlationId: request.context[CORRELATION_ID_HEADER]!.toLowerCase(),
+        // The library's UUID.fromString(...).toString().
+        correlationId: javaUuid(request.context[CORRELATION_ID_HEADER]!)!,
         userId: userId?.trim() ? userId : undefined,
         clientId: request.context.clientId,
         pathParams: (request.params ?? {}) as Record<string, string>,
@@ -308,8 +325,24 @@ function hasSupportedBody(method: string, contentType: string | undefined): bool
   return contentType === undefined || /^application\/json\b/i.test(contentType);
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+// Keeps the request text of each top-level number of a JSON object body (see NUMBER_SOURCES). Only
+// bodies with such a number are parsed a second time.
+function recordNumberSources(body: string, value: unknown): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
+  if (!Object.values(value).some((field) => typeof field === 'number')) return;
+  const sources = new Map<object, Map<string, string>>();
+  type Reviver = (this: object, key: string, field: unknown, context?: { source?: string }) => unknown;
+  const reviver: Reviver = function (key, field, context) {
+    if (typeof field === 'number' && context?.source !== undefined) {
+      let fields = sources.get(this);
+      if (!fields) sources.set(this, (fields = new Map<string, string>()));
+      fields.set(key, context.source);
+    }
+    return field;
+  };
+  const root = (JSON.parse as (text: string, reviver: Reviver) => object)(body, reviver);
+  const fields = sources.get(root);
+  if (fields) Object.defineProperty(value, NUMBER_SOURCES, { value: fields });
 }
 
 // Strips CR and LF so a request path cannot forge log lines (CWE-117).

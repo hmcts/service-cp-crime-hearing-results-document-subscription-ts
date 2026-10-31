@@ -2,34 +2,140 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildAuditMessage } from '../src/audit/audit.js';
 import { isExemptFromValidation } from '../src/auth/policy.js';
 import { HttpClient, HttpStatusError } from '../src/clients/http.js';
+import { MaterialClient } from '../src/clients/material-client.js';
 import { isValidEmail } from '../src/email.js';
 import { isValidSignature, sign } from '../src/hmac.js';
 import { fullSecretName } from '../src/secret-store.js';
 import { processWithRetry, retryDelayMs, type WrappedMessage } from '../src/servicebus/queues.js';
-import { instantString, toInstantString } from '../src/time.js';
+import { instantFromJson, InstantParseError, instantString, timestampToInstant } from '../src/time.js';
+import { parseJavaUuid } from '../src/uuid.js';
 import { silentLogger } from './helpers/logging.js';
 import { startStubServer } from './helpers/stub-server.js';
 
-describe('Instant formatting (Jackson ISO_INSTANT)', () => {
+// Expected values are what the Java service's Jackson 3 InstantDeserializer and Jackson 2 writer
+// produce for the same JSON value (checked against the jars in the Java image, 8,206 values in all).
+describe('Instant parsing and formatting (Jackson InstantDeserializer, ISO_INSTANT)', () => {
   it.each([
     ['2024-01-15T10:30:00Z', '2024-01-15T10:30:00Z'],
     ['2024-01-15T10:30:00.000Z', '2024-01-15T10:30:00Z'],
     ['2024-01-15T10:30:00.120Z', '2024-01-15T10:30:00.120Z'],
     ['2024-01-15T10:30:00.1234Z', '2024-01-15T10:30:00.123400Z'],
     ['2024-01-15T10:30:00.123456789Z', '2024-01-15T10:30:00.123456789Z'],
-    ['2024-01-15T11:30+01:00', '2024-01-15T10:30:00Z'],
+    ['2024-01-15T11:30:00+01:00', '2024-01-15T10:30:00Z'],
     ['2024-01-15t10:30:00z', '2024-01-15T10:30:00Z'],
-  ])('%s -> %s', (input, expected) => {
-    expect(toInstantString(input)).toBe(expected);
+    ['2024-01-15T24:00:00Z', '2024-01-16T00:00:00Z'],
+    ['2024-12-31T23:59:60Z', '2024-12-31T23:59:59Z'],
+    ['2024-01-15T10:00:00+01:00:30', '2024-01-15T08:59:30Z'],
+    ['2024-01-15T10:00:00+0000', '2024-01-15T10:00:00Z'],
+    ['2024-01-15T10:00:00+00', '2024-01-15T10:00:00Z'],
+    ['2024-01-15T10:00:00.Z', '2024-01-15T10:00:00Z'],
+    ['\t2024-01-15T10:00:00Z ', '2024-01-15T10:00:00Z'],
+    ['+10000-01-01T00:00:00Z', '+10000-01-01T00:00:00Z'],
+    ['-0001-01-01T00:00:00Z', '-0001-01-01T00:00:00Z'],
+    ['1730368800', '2024-10-31T10:00:00Z'],
+    ['1730368800.5', '2024-10-31T10:00:00.500Z'],
+    ['-1.5', '1969-12-31T23:59:58.500Z'],
+    ['+5', '1970-01-01T00:00:05Z'],
+    ['.5', '1970-01-01T00:00:00.500Z'],
+  ])('reads the string %s as %s', (input, expected) => {
+    expect(instantFromJson(input)).toBe(expected);
   });
 
-  it.each(['2024-01-15', '2024-01-15T10:30:00', '2024-13-15T10:30:00Z', 'yesterday'])('rejects %s', (input) => {
-    expect(toInstantString(input)).toBeUndefined();
+  it.each([
+    '2024-02-30T10:00:00Z',
+    '2023-02-29T10:00:00Z',
+    '2024-01-15T24:00:01Z',
+    '2024-06-30T22:59:60Z',
+    '2024-01-15T10:60:00Z',
+    '2024-01-15T10:00Z',
+    '2024-01-15T10:00:00+0100',
+    '2024-01-15T10:00:00+19:00',
+    '2024-01-15T10:00:00.1234567890Z',
+    '+2024-01-15T10:00:00Z',
+    '10000-01-01T00:00:00Z',
+    '2024-01-15',
+    '2024-01-15T10:30:00',
+    '1.2.3',
+    '1e9',
+    '99999999999999999999',
+    'yesterday',
+  ])('rejects the string %s', (input) => {
+    expect(() => instantFromJson(input)).toThrow(InstantParseError);
+  });
+
+  it('reads an empty or blank string as null', () => {
+    expect(instantFromJson('')).toBeUndefined();
+    expect(instantFromJson('  ')).toBeUndefined();
+  });
+
+  it.each([
+    ['1730368800', '2024-10-31T10:00:00Z'],
+    ['1730368800.123456789', '2024-10-31T10:00:00.123456789Z'],
+    ['1730368800.1234567891', '2024-10-31T10:00:00.123456789Z'],
+    ['1730368800123', '+56803-03-16T16:02:03Z'],
+    ['-5', '1969-12-31T23:59:55Z'],
+    ['1.5e9', '2017-07-14T02:40:00Z'],
+    ['1E400', '1970-01-01T00:00:00Z'],
+  ])('reads the number %s as epoch seconds: %s', (source, expected) => {
+    expect(instantFromJson(Number(source), source)).toBe(expected);
+  });
+
+  it.each([
+    [
+      '31556889864403200',
+      'Failed to deserialize java.time.Instant from timestamp value 31556889864403200: Instant exceeds minimum or maximum instant',
+    ],
+    [
+      '99999999999999999999',
+      'Numeric value (99999999999999999999) out of range of `long` (-9223372036854775808 - 9223372036854775807)',
+    ],
+    [
+      '1e19',
+      'Failed to deserialize java.time.Instant from decimal value 1E+19: Instant exceeds minimum or maximum instant',
+    ],
+  ])('rejects the number %s as Jackson does', (source, message) => {
+    expect(() => instantFromJson(Number(source), source)).toThrow(message);
+  });
+
+  it("rejects other JSON types with Jackson's messages", () => {
+    expect(() => instantFromJson(true)).toThrow('Unexpected token (VALUE_TRUE)');
+    expect(() => instantFromJson({})).toThrow('Unexpected token (START_OBJECT)');
+    expect(() => instantFromJson(['2024-01-15T10:00:00Z'])).toThrow('from Array value');
   });
 
   it('formats a Date with millisecond precision', () => {
     expect(instantString(new Date('2026-10-20T16:50:07.950Z'))).toBe('2026-10-20T16:50:07.950Z');
     expect(instantString(new Date('2026-10-20T16:50:07.000Z'))).toBe('2026-10-20T16:50:07Z');
+  });
+
+  it('keeps the microseconds of a Postgres timestamp', () => {
+    expect(timestampToInstant('2026-10-31 18:21:30.792429')).toBe('2026-10-31T18:21:30.792429Z');
+    expect(timestampToInstant('2026-10-31 18:21:30.79')).toBe('2026-10-31T18:21:30.790Z');
+    expect(timestampToInstant('2026-10-31 18:21:30')).toBe('2026-10-31T18:21:30Z');
+  });
+});
+
+// Expected values and messages are java.util.UUID.fromString's (checked on 2,997 inputs).
+describe('UUID.fromString', () => {
+  it.each([
+    ['3FA85F64-5717-4562-B3FC-2C963F66AFA6', '3fa85f64-5717-4562-b3fc-2c963f66afa6'],
+    ['1-1-1-1-1', '00000001-0001-0001-0001-000000000001'],
+    ['+1-1-1-1-1', '00000001-0001-0001-0001-000000000001'],
+    ['7fffffffffffffff-1-1-1-1', 'ffffffff-0001-0001-0001-000000000001'],
+  ])('accepts %s as %s', (input, expected) => {
+    expect(parseJavaUuid(input)).toEqual({ uuid: expected });
+  });
+
+  it.each([
+    ['', 'Invalid UUID string: '],
+    ['1-1-1-1-1-1', 'Invalid UUID string: 1-1-1-1-1-1'],
+    ['1-1-1-1-', 'For input string: "" under radix 16'],
+    ['g-1-1-1-1', 'Error at index 0 in: "g"'],
+    ['+-1-1-1-1', 'Error at index 1 in: "+"'],
+    ['ffffffffffffffff-1-1-1-1', 'Error at index 15 in: "ffffffffffffffff"'],
+    ['0123456789012345678901234567890123456', 'UUID string too large'],
+  ])('rejects %s with "%s"', (input, error) => {
+    expect(parseJavaUuid(input)).toEqual({ error });
   });
 });
 
@@ -155,6 +261,22 @@ describe('outbound redirects', () => {
 
       expect((await http.send('GET', `${stub.url}/to-https`)).statusCode).toBe(302);
       expect((await http.send('POST', `${stub.url}/doc`, {}, '{}')).statusCode).toBe(302);
+    } finally {
+      await http.close();
+      await stub.close();
+    }
+  });
+});
+
+describe('outbound timeouts', () => {
+  it('gives the document download its own, longer timeout than the Material metadata calls', async () => {
+    const stub = await startStubServer();
+    const http = new HttpClient(silentLogger(), 200);
+    const material = new MaterialClient(http, stub.url, 'user', silentLogger(), 3_000);
+    stub.routes.push(() => ({ body: '{"materialId":"m"}', delayMs: 500 }));
+    try {
+      await expect(material.getMetadata('m')).rejects.toThrow();
+      expect((await material.getDocument(`${stub.url}/blob`)).toString()).toBe('{"materialId":"m"}');
     } finally {
       await http.close();
       await stub.close();

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import rhea, { type EventContext } from 'rhea';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ArtemisAuditSender } from '../src/audit/audit.js';
+import { ArtemisAuditSender, checkBrokerConnectivity } from '../src/audit/audit.js';
 import { capturingLogger } from './helpers/logging.js';
 
 // A broker that closes the link or the connection with an error must not take the service down:
@@ -89,5 +89,47 @@ describe.skipIf(!HAVE_CERTS)('ArtemisAuditSender against a broker that closes wi
     expect(lines().map((line) => line.message)).toContain(
       'Audit Artemis connection error: amqp:unauthorized-access: denied',
     );
+  });
+});
+
+describe('ArtemisAuditSender with no broker', () => {
+  // The Java library gives up after about one 2 s retry interval when the broker is down; waiting
+  // the whole 15 s call timeout made every audited request 15 s slower during an outage.
+  it('fails a send after about 3 s, not the 15 s call timeout', { timeout: 10_000 }, async () => {
+    const closed = createServer();
+    await new Promise<void>((resolve) => closed.listen(0, resolve));
+    const { port } = closed.address() as AddressInfo;
+    await new Promise((resolve) => closed.close(resolve));
+
+    const audit = new ArtemisAuditSender({ hosts: ['127.0.0.1'] } as never, capturingLogger().logger, { port });
+    const started = Date.now();
+    await expect(audit.send({ n: 1 })).rejects.toThrow('Audit broker not connected');
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeGreaterThanOrEqual(2_900);
+    expect(elapsed).toBeLessThan(5_000);
+    await audit.close();
+  });
+});
+
+describe('checkBrokerConnectivity', () => {
+  // A broker that accepts the TCP connection but never answers: the probe times out and must not
+  // leave the half-open socket behind.
+  it('closes the socket when it gives up on a connection that never opens', async () => {
+    let serverSide: Socket | undefined;
+    let closedByClient = false;
+    const silent = createServer((socket) => {
+      serverSide = socket;
+      socket.resume();
+      socket.on('close', () => (closedByClient = true));
+    });
+    await new Promise<void>((resolve) => silent.listen(0, resolve));
+    const { port } = silent.address() as AddressInfo;
+    try {
+      expect(await checkBrokerConnectivity('127.0.0.1', { port }, 300)).toBe(false);
+      await until(() => closedByClient, 2_000);
+    } finally {
+      serverSide?.destroy();
+      await new Promise((resolve) => silent.close(resolve));
+    }
   });
 });

@@ -83,7 +83,7 @@ describe.skipIf(!ENABLED)('Service Bus', { timeout: TIMEOUT_MS }, () => {
       logger,
     );
     const before = Date.now();
-    await requestContext.run({ 'X-Correlation-Id': 'corr-envelope' }, () =>
+    await requestContext.run({ 'X-Correlation-Id': 'c0ffee00-0000-4000-8000-00000000e001' }, () =>
       probe.queueMessage(NOTIFICATIONS_OUTBOUND_QUEUE, 'https://subscriber/cb', '{"a":1}', 2),
     );
     await probe.close();
@@ -98,7 +98,7 @@ describe.skipIf(!ENABLED)('Service Bus', { timeout: TIMEOUT_MS }, () => {
     expect(message).toBeDefined();
     expect(Buffer.isBuffer(message!.body)).toBe(true);
     expect((message!.body as Buffer).toString('utf8')).toBe(
-      '{"correlationId":"corr-envelope","failureCount":2,"targetUrl":"https://subscriber/cb","message":"{\\"a\\":1}"}',
+      '{"correlationId":"c0ffee00-0000-4000-8000-00000000e001","failureCount":2,"targetUrl":"https://subscriber/cb","message":"{\\"a\\":1}"}',
     );
     // Third attempt: the third retry delay, 2 s.
     expect(message!.scheduledEnqueueTimeUtc!.getTime()).toBeGreaterThanOrEqual(before + 1900);
@@ -116,7 +116,7 @@ describe.skipIf(!ENABLED)('Service Bus', { timeout: TIMEOUT_MS }, () => {
     });
     expect(lines().some((line) => String(line.message).startsWith('Failed to initialise'))).toBe(false);
 
-    await requestContext.run({ 'X-Correlation-Id': 'CORR-INBOUND' }, () =>
+    await requestContext.run({ 'X-Correlation-Id': 'C0FFEE00-0000-4000-8000-00000000E002' }, () =>
       serviceBus.queueMessage(NOTIFICATIONS_INBOUND_QUEUE, null, 'event-1', 0),
     );
     await until(() => calls.some((call) => call.message === 'event-1'));
@@ -126,7 +126,7 @@ describe.skipIf(!ENABLED)('Service Bus', { timeout: TIMEOUT_MS }, () => {
       targetUrl: null,
       message: 'event-1',
       // Lowercased on the way in, as Java's UUID.fromString does.
-      correlationId: 'corr-inbound',
+      correlationId: 'c0ffee00-0000-4000-8000-00000000e002',
     });
   });
 

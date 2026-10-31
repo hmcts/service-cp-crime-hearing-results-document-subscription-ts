@@ -47,6 +47,7 @@ const material = new MaterialClient(
   config.material.url,
   config.material.cjscppuid,
   namedLogger(logger, 'MaterialClient'),
+  config.material.documentTimeoutMs,
 );
 const serviceBus = new ServiceBus(config.serviceBus, config.vault.clientId, namedLogger(logger, 'ServiceBusService'));
 const documents = new DocumentService(db, material, namedLogger(logger, 'DocumentService'));
@@ -66,14 +67,16 @@ const audit = config.audit.enabled
   : undefined;
 if (!audit) log.warn(`WARNING Audit is disabled: hosts=${config.audit.hosts.join(',')}`);
 
+const jwks = new JwksCache(
+  config.auth.jwksUri,
+  config.auth.jwksCacheTtlSeconds * 1000,
+  namedLogger(logger, 'JwksCache'),
+);
 const app = buildApp({
   config,
   logger,
   metrics,
-  tokenValidator: new EntraTokenValidator(
-    config.auth,
-    new JwksCache(config.auth.jwksUri, config.auth.jwksCacheTtlSeconds * 1000, namedLogger(logger, 'JwksCache')),
-  ),
+  tokenValidator: new EntraTokenValidator(config.auth, jwks),
   audit,
   health: async () => (await pool.query('SELECT 1'), true),
   secrets,
@@ -87,7 +90,13 @@ let exiting = false;
 const exit = async (code: number) => {
   if (exiting) return;
   exiting = true;
-  await Promise.allSettled([serviceBus.close(), audit?.close(), materialHttp.close(), callbackHttp.close()]);
+  await Promise.allSettled([
+    serviceBus.close(),
+    audit?.close(),
+    materialHttp.close(),
+    callbackHttp.close(),
+    jwks.close(),
+  ]);
   // The pool, not db.destroy(): Kysely ends the pool only once it has run a query itself.
   await pool.end().catch(() => undefined);
   try {

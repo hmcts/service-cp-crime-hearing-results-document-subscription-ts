@@ -22,6 +22,8 @@ export class MaterialClient {
     private readonly baseUrl: string,
     private readonly cjscppuid: string,
     private readonly log: Logger,
+    // The download streams a whole PDF, so it gets longer than the metadata calls.
+    private readonly documentTimeoutMs?: number,
   ) {}
 
   async getMetadata(materialId: string): Promise<MaterialMetadata> {
@@ -44,7 +46,7 @@ export class MaterialClient {
 
   // The URL comes from Material (a pre-signed blob URL), not from the caller.
   async getDocument(contentUrl: string): Promise<Buffer> {
-    return (await this.http.send('GET', contentUrl)).body;
+    return (await this.http.send('GET', contentUrl, {}, undefined, this.documentTimeoutMs)).body;
   }
 
   private url(materialId: string, resource: 'metadata' | 'content'): string {

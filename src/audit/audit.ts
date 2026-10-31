@@ -5,7 +5,7 @@ import rhea, { type Connection, type ConnectionOptions, type EventContext, type 
 import type { AuditConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import { instantString } from '../time.js';
-import { UUID_PATTERN } from '../validation.js';
+import { javaUuid } from '../uuid.js';
 
 // Port of the HMCTS cp-audit-springboot-annotations library (AuditFilter, AuditPayloadGenerationService,
 // AuditSenderService): every audited request produces a REQUEST and a RESPONSE message on the
@@ -23,6 +23,12 @@ export const ARTEMIS_PORT = 61616;
 const RETRY_INTERVAL_MS = 2_000;
 const MAX_RETRY_INTERVAL_MS = 30_000;
 const CALL_TIMEOUT_MS = 15_000;
+// How long a send waits for a connection to the broker when there is none. The Java library makes
+// one more connection attempt per send and gives up after about one retry interval (2 s, measured
+// with the broker down), whether or not block-on-failure is set; waiting the whole call timeout here
+// made every audited request 15 s slower during an outage. One retry interval plus a second, so that
+// rhea's failover from a dead first broker to the second (after one retry interval) still succeeds.
+const LINK_WAIT_MS = RETRY_INTERVAL_MS + 1_000;
 
 // The @AuditDetail annotation.
 export interface AuditDetail {
@@ -56,8 +62,8 @@ export function buildAuditMessage(
   const timestamp = instantString(now);
   const pathParams: Record<string, string> = {};
   for (const name of detail.pathParams ?? []) {
-    const value = info.pathParams[name];
-    if (value !== undefined && UUID_PATTERN.test(value)) pathParams[name] = value.toLowerCase();
+    const value = info.pathParams[name] === undefined ? undefined : javaUuid(info.pathParams[name]);
+    if (value !== undefined) pathParams[name] = value;
   }
   // Jackson puts the @JsonProperty-renamed _metadata after the other fields.
   return {
@@ -159,20 +165,29 @@ export class ArtemisAuditSender implements AuditSender {
     this.sender = this.connection.open_sender({ target: { address: AUDIT_TOPIC, capabilities: ['topic'] } });
   }
 
-  // Sends durably and resolves once the broker accepts the message. While the link is not ready
-  // (starting up, reconnecting) the send waits, bounded by the call timeout, as a blocking JMS send would.
+  // Sends durably and resolves once the broker accepts the message, bounded by the call timeout as
+  // a blocking JMS send is. While the link is not ready (starting up, reconnecting) the message waits
+  // for it, but if there is still no connection after LINK_WAIT_MS the send fails.
   send(message: object): Promise<void> {
     const tag = randomUUID();
     const body = JSON.stringify(message);
     return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const fail = (err: Error) => {
         this.pending.delete(tag);
         this.waiting.delete(tag);
-        reject(new Error('Audit send timed out'));
-      }, CALL_TIMEOUT_MS);
+        reject(err);
+      };
+      const timer = setTimeout(() => fail(new Error('Audit send timed out')), CALL_TIMEOUT_MS);
+      const linkTimer = setTimeout(() => {
+        if (this.waiting.has(tag) && !this.connected) {
+          clearTimeout(timer);
+          fail(new Error('Audit broker not connected'));
+        }
+      }, LINK_WAIT_MS);
+      const settled = () => (clearTimeout(timer), clearTimeout(linkTimer));
       this.pending.set(tag, {
-        resolve: () => (clearTimeout(timer), resolve()),
-        reject: (err) => (clearTimeout(timer), reject(err)),
+        resolve: () => (settled(), resolve()),
+        reject: (err) => (settled(), reject(err)),
       });
       this.waiting.set(tag, body);
       this.flushWaiting();
@@ -223,19 +238,29 @@ function amqpError(error: unknown): string {
 }
 
 function uuidOrNull(value: string | undefined): string | null {
-  return value !== undefined && UUID_PATTERN.test(value) ? value.toLowerCase() : null;
+  return (value === undefined ? undefined : javaUuid(value)) ?? null;
 }
 
 // ArtemisConnectivityChecker: an hourly probe of each broker, logged.
-export function checkBrokerConnectivity(host: string, tls: TlsOptions = {}): Promise<boolean> {
+export function checkBrokerConnectivity(host: string, tls: TlsOptions = {}, timeoutMs = 5_000): Promise<boolean> {
   return new Promise((resolve) => {
     const connection = rhea.create_container().connect({ ...tlsOptions(host, tls), reconnect: false });
-    const timer = setTimeout(() => finish(false), 5_000);
+    const timer = setTimeout(() => finish(false), timeoutMs);
     const finish = (ok: boolean) => {
       clearTimeout(timer);
       connection.removeAllListeners();
       connection.on('error', () => undefined);
-      if (connection.is_open()) connection.close();
+      // Whatever state the probe stopped in, the socket goes: an open connection is closed politely
+      // and then ended, a half-open one (TLS or AMQP handshake still running) is destroyed.
+      const socket = connection.get_tls_socket();
+      if (connection.is_open()) {
+        connection.close();
+        // After rhea has written the close frame (it does so on the next tick).
+        setImmediate(() => socket?.end());
+        setTimeout(() => socket?.destroy(), 1_000).unref();
+      } else {
+        socket?.destroy();
+      }
       resolve(ok);
     };
     connection.once('connection_open', () => finish(true));

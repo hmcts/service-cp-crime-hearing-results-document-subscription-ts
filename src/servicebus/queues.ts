@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { currentCorrelationId } from '../context.js';
+import { illegalArgument } from '../errors.js';
+import { parseJavaUuid } from '../uuid.js';
+
 // Queue names and the message envelope shared with the Java service (ServiceBusProperties,
 // ServiceBusWrappedMessage, ServiceBusRetryService).
 
@@ -16,6 +21,14 @@ export interface WrappedMessage {
 
 export interface QueueSender {
   queueMessage(queueName: string, targetUrl: string | null, message: string, failureCount: number): Promise<void>;
+}
+
+// The message's correlation id: UUID.fromString(MDC correlationId).toString() in Java, so canonical
+// and lower case from here on. An empty X-Correlation-Id fails here, as in Java, with a 400.
+export function queueCorrelationId(): string {
+  const parsed = parseJavaUuid(currentCorrelationId() ?? randomUUID());
+  if ('error' in parsed) throw illegalArgument(parsed.error);
+  return parsed.uuid;
 }
 
 // The delay before attempt n+1; past the end of the list, the last delay repeats.

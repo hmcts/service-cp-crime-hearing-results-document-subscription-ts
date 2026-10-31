@@ -17,6 +17,13 @@ export interface TestDatabase {
 }
 
 export async function createTestDatabase(): Promise<TestDatabase> {
+  const database = await createBareDatabase();
+  await migrate(database.pool, 'db/migration', silentLogger());
+  return database;
+}
+
+// An empty database, not migrated.
+export async function createBareDatabase(): Promise<TestDatabase> {
   const name = `hrds_test_${randomBytes(6).toString('hex')}`;
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
@@ -31,7 +38,6 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     password: decodeURIComponent(url.password),
     maxPoolSize: 4,
   });
-  await migrate(pool, 'db/migration', silentLogger());
   const db = createDb(pool);
 
   return {

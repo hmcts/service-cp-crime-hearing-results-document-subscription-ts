@@ -61,7 +61,7 @@ export interface Config {
   hearingEventDisabledInDev: boolean;
   mockCallbackEnabled: boolean;
   database: DatabaseConfig;
-  material: { url: string; cjscppuid: string; timeoutMs: number };
+  material: { url: string; cjscppuid: string; timeoutMs: number; documentTimeoutMs: number };
   callbackTimeoutMs: number;
   serviceBus: ServiceBusConfig;
   documentPurge: { retentionDays: number; cron: string; batchSize: number };
@@ -100,8 +100,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     material: {
       url: url('MATERIAL_CLIENT_URL', env.MATERIAL_CLIENT_URL ?? 'http://localhost:8081'),
       cjscppuid: env.CJSCPPUID ?? '00000000-0000-0000-0000-000000000000',
-      // The Java RestTemplate had no timeout; bound outbound calls here.
+      // Whole-call timeouts, as the Java service's spring.http.clients read-timeout (30 s), and its
+      // longer one for the document download, which streams a whole PDF (5 minutes).
       timeoutMs: integer('MATERIAL_CLIENT_TIMEOUT_MS', env.MATERIAL_CLIENT_TIMEOUT_MS ?? '30000', 1),
+      documentTimeoutMs: integer('MATERIAL_DOCUMENT_TIMEOUT_MS', env.MATERIAL_DOCUMENT_TIMEOUT_MS ?? '300000', 1),
     },
     callbackTimeoutMs: integer('CALLBACK_TIMEOUT_MS', env.CALLBACK_TIMEOUT_MS ?? '30000', 1),
     serviceBus: {

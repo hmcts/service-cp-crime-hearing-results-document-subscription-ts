@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { compareVersions, flywayChecksum, loadMigrations, migrate } from '../src/db/migrate.js';
-import { createTestDatabase, type TestDatabase } from './helpers/db.js';
+import { createBareDatabase, createTestDatabase, type TestDatabase } from './helpers/db.js';
 import { silentLogger } from './helpers/logging.js';
 
 // flyway_schema_history.checksum as written by the Java service's Flyway for each script.
@@ -69,12 +69,70 @@ describe('migrate', () => {
     await database.pool.query("UPDATE flyway_schema_history SET checksum = 1 WHERE version = '1.003'");
     try {
       await expect(migrate(database.pool, 'db/migration', silentLogger())).rejects.toThrow(
-        /checksum mismatch for version 1.003/,
+        /checksum mismatch for migration version 1.003/,
       );
     } finally {
       await database.pool.query(
         `UPDATE flyway_schema_history SET checksum = ${FLYWAY_CHECKSUMS['1.003']} WHERE version = '1.003'`,
       );
     }
+  });
+});
+
+// Flyway as the Java service configures it (baseline-on-migrate, default validation), checked by
+// starting the Java image against the same database states.
+describe('migrate like Flyway', () => {
+  let database: TestDatabase;
+  beforeEach(async () => {
+    database = await createBareDatabase();
+  });
+  afterEach(() => database.drop());
+
+  const history = async () =>
+    (
+      await database.pool.query<{ installed_rank: number; version: string; type: string }>(
+        'SELECT installed_rank, version, type FROM flyway_schema_history ORDER BY installed_rank',
+      )
+    ).rows;
+
+  it('baselines a schema that has objects but no history, then applies every migration', async () => {
+    await database.pool.query('CREATE TABLE unrelated (id int)');
+    expect(await migrate(database.pool, 'db/migration', silentLogger())).toBe(16);
+    const rows = await history();
+    expect(rows[0]).toEqual({ installed_rank: 1, version: '1', type: 'BASELINE' });
+    expect(rows[1]).toEqual({ installed_rank: 2, version: '1.001', type: 'SQL' });
+    expect(rows).toHaveLength(17);
+  });
+
+  it('does not baseline a schema whose only objects belong to an extension', async () => {
+    await database.pool.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+    await migrate(database.pool, 'db/migration', silentLogger());
+    expect((await history())[0]).toEqual({ installed_rank: 1, version: '1.001', type: 'SQL' });
+  });
+
+  it('ignores a migration applied by a newer release', async () => {
+    await migrate(database.pool, 'db/migration', silentLogger());
+    await database.pool.query(
+      `INSERT INTO flyway_schema_history VALUES (99, '1.099', 'future', 'SQL', 'V1.099__future.sql', 1, 'x', now(), 1, true)`,
+    );
+    expect(await migrate(database.pool, 'db/migration', silentLogger())).toBe(0);
+  });
+
+  it('refuses a pending migration older than the newest applied one', async () => {
+    await migrate(database.pool, 'db/migration', silentLogger());
+    await database.pool.query("DELETE FROM flyway_schema_history WHERE version = '1.015'");
+    await expect(migrate(database.pool, 'db/migration', silentLogger())).rejects.toThrow(
+      'Detected resolved migration not applied to database: 1.015.',
+    );
+  });
+
+  it('refuses an applied migration that is missing locally and not newer than every local one', async () => {
+    await migrate(database.pool, 'db/migration', silentLogger());
+    await database.pool.query(
+      `INSERT INTO flyway_schema_history VALUES (99, '1.010.5', 'gone', 'SQL', 'V1.010.5__gone.sql', 1, 'x', now(), 1, true)`,
+    );
+    await expect(migrate(database.pool, 'db/migration', silentLogger())).rejects.toThrow(
+      'Detected applied migration not resolved locally: 1.010.5.',
+    );
   });
 });

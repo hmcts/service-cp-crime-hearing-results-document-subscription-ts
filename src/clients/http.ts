@@ -42,12 +42,15 @@ export class HttpClient {
     url: string,
     headers: Record<string, string> = {},
     body?: string,
+    timeoutMs = this.timeoutMs,
   ): Promise<HttpResponse> {
     const correlationId = currentCorrelationId();
-    const outboundHeaders = correlationId ? { ...headers, [CORRELATION_ID_HEADER]: correlationId } : headers;
+    // An empty correlation id is sent as an empty header, as RestTemplate does.
+    const outboundHeaders =
+      correlationId === undefined ? headers : { ...headers, [CORRELATION_ID_HEADER]: correlationId };
     this.log.info(`intercepted request:${url} with correlationId:${correlationId}`);
 
-    const signal = AbortSignal.timeout(this.timeoutMs);
+    const signal = AbortSignal.timeout(timeoutMs);
     let target = new URL(url);
     let response = await request(target, { method, headers: outboundHeaders, body, dispatcher: this.agent, signal });
     // RestTemplate's HttpURLConnection follows a GET's redirects, up to 20 and only within the same

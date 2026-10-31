@@ -4,7 +4,7 @@ import { illegalArgument, notFound, statusError } from '../errors.js';
 import type { components } from '../generated/api.js';
 import type { HmacManager, KeyPair } from '../hmac.js';
 import type { Logger } from '../logger.js';
-import { instantString } from '../time.js';
+import { instantString, timestampToInstant } from '../time.js';
 import type { ClientSubscriptionRequest, RotateSecretRequest } from '../validation.js';
 
 // SubscriptionService and SubscriptionValidationService. A subscription is one row in client (one per
@@ -17,8 +17,15 @@ interface ClientRow {
   client_id: string;
   subscription_id: string;
   callback_url: string;
-  created_at: Date;
-  updated_at: Date;
+  // Postgres timestamp text, e.g. "2026-10-31 18:21:30.792429".
+  created_at: string;
+  updated_at: string;
+}
+
+// The two instants a response carries, in ISO_INSTANT form.
+interface Instants {
+  createdAt: string;
+  updatedAt: string;
 }
 
 const CLIENT_NOT_FOUND = 'Client not found for the provided clientId and subscriptionId';
@@ -41,7 +48,7 @@ export class SubscriptionService {
     const eventTypeIds = await this.validateAndFetchEventTypeIds(request.eventTypes);
     const keyPair = await this.hmac.createAndStoreNewKey();
     const now = new Date();
-    const client: ClientRow = {
+    const client = {
       client_id: clientId,
       subscription_id: randomUUID(),
       callback_url: request.notificationEndpoint.callbackUrl,
@@ -62,7 +69,8 @@ export class SubscriptionService {
     });
 
     this.log.info(`createClientSubscription complete clientId:${clientId} subscriptionId:${client.subscription_id}`);
-    return toDto(client, request.eventTypes, keyPair);
+    const instant = instantString(now);
+    return toDto(client, { createdAt: instant, updatedAt: instant }, request.eventTypes, keyPair);
   }
 
   async updateClientSubscription(
@@ -70,19 +78,17 @@ export class SubscriptionService {
     subscriptionId: string,
     request: ClientSubscriptionRequest,
   ): Promise<ClientSubscription> {
-    this.log.info(`updateClientSubscription clientId:${clientId} subscriptionId:${subscriptionId}`);
+    // The fetch first: SubscriptionValidationService answers 404 before this method logs.
     const client = await this.fetchClient(clientId, subscriptionId);
+    this.log.info(`updateClientSubscription clientId:${clientId} subscriptionId:${subscriptionId}`);
     const eventTypeIds = await this.validateAndFetchEventTypeIds(request.eventTypes);
-    const updated: ClientRow = {
-      ...client,
-      callback_url: request.notificationEndpoint.callbackUrl,
-      updated_at: new Date(),
-    };
+    const now = new Date();
+    const updated = { ...client, callback_url: request.notificationEndpoint.callbackUrl };
 
     await this.db.transaction().execute(async (tx) => {
       await tx
         .updateTable('client')
-        .set({ callback_url: updated.callback_url, updated_at: updated.updated_at })
+        .set({ callback_url: updated.callback_url, updated_at: now })
         .where('client_id', '=', clientId)
         .execute();
       await tx.deleteFrom('client_events').where('subscription_id', '=', subscriptionId).execute();
@@ -91,12 +97,16 @@ export class SubscriptionService {
         .values(eventTypeIds.map((id) => ({ subscription_id: subscriptionId, event_type_id: id })))
         .execute();
     });
-    return toDto(updated, request.eventTypes);
+    return toDto(
+      updated,
+      { createdAt: timestampToInstant(client.created_at), updatedAt: instantString(now) },
+      request.eventTypes,
+    );
   }
 
   async getClientSubscription(clientId: string, subscriptionId: string): Promise<ClientSubscription> {
-    this.log.info(`getClientSubscription clientId:${clientId} subscriptionId:${subscriptionId}`);
     const client = await this.fetchClient(clientId, subscriptionId);
+    this.log.info(`getClientSubscription clientId:${clientId} subscriptionId:${subscriptionId}`);
     const rows = await this.db
       .selectFrom('client_events as ce')
       .innerJoin('event_type as et', 'et.id', 'ce.event_type_id')
@@ -106,13 +116,14 @@ export class SubscriptionService {
       .execute();
     return toDto(
       client,
+      { createdAt: timestampToInstant(client.created_at), updatedAt: timestampToInstant(client.updated_at) },
       rows.map((row) => row.event_name),
     );
   }
 
   async deleteClientSubscription(clientId: string, subscriptionId: string): Promise<void> {
-    this.log.info(`deleteClientSubscription clientId:${clientId} subscriptionId:${subscriptionId}`);
     await this.fetchClient(clientId, subscriptionId);
+    this.log.info(`deleteClientSubscription clientId:${clientId} subscriptionId:${subscriptionId}`);
     await this.db.transaction().execute(async (tx) => {
       await tx.deleteFrom('client_hmac').where('subscription_id', '=', subscriptionId).execute();
       await tx.deleteFrom('client_events').where('subscription_id', '=', subscriptionId).execute();
@@ -125,8 +136,8 @@ export class SubscriptionService {
     subscriptionId: string,
     request: RotateSecretRequest,
   ): Promise<HmacCredentials> {
-    this.log.info(`rotateSubscriptionSecret clientId:${clientId} subscriptionId:${subscriptionId}`);
     await this.fetchClient(clientId, subscriptionId);
+    this.log.info(`rotateSubscriptionSecret clientId:${clientId} subscriptionId:${subscriptionId}`);
     const existing = await this.db
       .selectFrom('client_hmac')
       .select('key_id')
@@ -141,11 +152,6 @@ export class SubscriptionService {
     await this.db.updateTable('client').set({ updated_at: new Date() }).where('client_id', '=', clientId).execute();
     this.log.info(`rotateSubscriptionSecret complete subscriptionId:${subscriptionId} keyId:${request.keyId}`);
     return { keyId: request.keyId, secret };
-  }
-
-  // 404 unless the subscription exists and belongs to the caller.
-  async assertSubscriptionExists(clientId: string, subscriptionId: string): Promise<void> {
-    await this.fetchClient(clientId, subscriptionId);
   }
 
   // 403 unless the subscription belongs to the caller (document download).
@@ -201,13 +207,18 @@ export class SubscriptionService {
 
 // ClientSubscriptionMapper: event types sorted, hmac only when a key pair is passed (create).
 // Fields in alphabetical order, as Spring Boot 4's Jackson 3 writes them.
-function toDto(client: ClientRow, eventTypes: string[], keyPair?: KeyPair): ClientSubscription {
+function toDto(
+  client: Pick<ClientRow, 'subscription_id' | 'callback_url'>,
+  instants: Instants,
+  eventTypes: string[],
+  keyPair?: KeyPair,
+): ClientSubscription {
   return {
     clientSubscriptionId: client.subscription_id,
-    createdAt: instantString(client.created_at),
+    createdAt: instants.createdAt,
     eventTypes: [...eventTypes].sort(),
     ...(keyPair && { hmac: { keyId: keyPair.keyId, secret: keyPair.secret.toString('base64') } }),
     notificationEndpoint: { callbackUrl: client.callback_url },
-    updatedAt: instantString(client.updated_at),
+    updatedAt: instants.updatedAt,
   };
 }

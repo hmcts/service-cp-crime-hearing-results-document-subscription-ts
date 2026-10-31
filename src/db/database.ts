@@ -1,4 +1,4 @@
-import { Kysely, PostgresDialect, type Generated } from 'kysely';
+import { Kysely, PostgresDialect, type ColumnType, type Generated } from 'kysely';
 import pg from 'pg';
 import type { DatabaseConfig } from '../config.js';
 
@@ -11,12 +11,15 @@ export interface EventTypeTable {
   category: string;
 }
 
+// `timestamp` (no time zone): read as Postgres's text, written as a Date. See the type parser below.
+export type Timestamp = ColumnType<string, Date, Date>;
+
 export interface ClientTable {
   client_id: string;
   subscription_id: string;
   callback_url: string;
-  created_at: Date;
-  updated_at: Date;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface ClientEventsTable {
@@ -50,7 +53,8 @@ export type Db = Kysely<Database>;
 
 // client.created_at/updated_at are `timestamp` (no time zone). Hibernate reads and writes them in
 // the JVM's zone, which is UTC in the container; do the same here regardless of the host's zone.
-pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (value) => new Date(`${value.replace(' ', 'T')}Z`));
+// They are read as text, not Date, to keep the microseconds the Java service writes and returns.
+pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (value) => value);
 pg.defaults.parseInputDatesAsUTC = true;
 
 export function createPool(config: DatabaseConfig): pg.Pool {

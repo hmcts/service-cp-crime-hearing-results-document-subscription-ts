@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { buildAuditMessage } from '../src/audit/audit.js';
 import { createTestDatabase, type TestDatabase } from './helpers/db.js';
 import { buildTestApp, type TestApp } from './helpers/test-app.js';
@@ -193,6 +193,52 @@ describe('GET, PUT and DELETE /client-subscriptions/{id}', () => {
     );
   });
 
+  // A row the Java service wrote: Hibernate stores microseconds, and Java returns them.
+  it('returns the stored timestamps with their microseconds', async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    await database.pool.query(
+      "UPDATE client SET created_at = '2026-10-31 18:21:30.792429', updated_at = '2026-10-31 18:21:30.792434'",
+    );
+    const res = await t.app.inject({
+      url: `/client-subscriptions/${created.clientSubscriptionId}`,
+      headers: { authorization: tokenFor(CLIENT_A) },
+    });
+    expect(res.json()).toMatchObject({
+      createdAt: '2026-10-31T18:21:30.792429Z',
+      updatedAt: '2026-10-31T18:21:30.792434Z',
+    });
+  });
+
+  it('accepts an id that UUID.fromString accepts', async () => {
+    const res = await t.app.inject({
+      url: '/client-subscriptions/1-1-1-1-1',
+      headers: { authorization: tokenFor(CLIENT_A) },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(errorOf(res.body).error).toBe('not_found');
+  });
+
+  it('looks the subscription up once, and answers 404 before checking the event types', async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    const selectFrom = vi.spyOn(database.db, 'selectFrom');
+    try {
+      await t.app.inject({
+        url: `/client-subscriptions/${created.clientSubscriptionId}`,
+        headers: { authorization: tokenFor(CLIENT_A) },
+      });
+      expect(selectFrom.mock.calls.filter(([table]) => table === 'client')).toHaveLength(1);
+    } finally {
+      selectFrom.mockRestore();
+    }
+    const res = await t.app.inject({
+      method: 'PUT',
+      url: `/client-subscriptions/${CLIENT_B}`,
+      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
+      payload: { notificationEndpoint: { callbackUrl: 'https://client.example.org/v2' }, eventTypes: ['NOPE'] },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
   it('replaces the callback URL and event types', async () => {
     const created = (await create()).json<{ clientSubscriptionId: string; createdAt: string }>();
     const res = await t.app.inject({
@@ -288,6 +334,17 @@ describe('auditing', () => {
       pathParams: { clientSubscriptionId: created.clientSubscriptionId },
     });
     expect(response.content).toMatchObject({ eventType: 'RESPONSE', responseStatus: 200 });
+  });
+
+  it('audits a correlation id UUID.fromString accepts in its canonical form', async () => {
+    const res = await t.app.inject({
+      url: '/event-types',
+      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': '1-1-1-1-1' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-correlation-id']).toBe('1-1-1-1-1');
+    const [request] = t.audit.messages as { content: { correlationId: string } }[];
+    expect(request!.content.correlationId).toBe('00000001-0001-0001-0001-000000000001');
   });
 
   it('refuses an invalid correlation id on an audited route with 403', async () => {

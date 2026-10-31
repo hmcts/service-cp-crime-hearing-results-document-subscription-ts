@@ -73,7 +73,16 @@ export async function migrate(pool: Pool, directory: string, log: Logger): Promi
     // Serialises concurrent pods starting at once, as Flyway does.
     await client.query('SELECT pg_advisory_lock($1)', [ADVISORY_LOCK_KEY]);
     try {
-      await createHistoryTable(client);
+      if (!(await historyTableExists(client))) {
+        // spring.flyway.baseline-on-migrate=true: a schema that already has objects but no history
+        // is baselined at version 1 (every migration here is above it, so all of them still run).
+        const empty = await schemaIsEmpty(client);
+        await createHistoryTable(client);
+        if (!empty) {
+          await insertBaseline(client);
+          log.info('Successfully baselined schema with version: 1');
+        }
+      }
       const applied = await appliedMigrations(client);
       validate(migrations, applied);
 
@@ -98,6 +107,44 @@ export async function migrate(pool: Pool, directory: string, log: Logger): Promi
   } finally {
     client.release();
   }
+}
+
+async function historyTableExists(client: PoolClient): Promise<boolean> {
+  const { rows } = await client.query<{ exists: boolean }>(
+    `SELECT to_regclass('${HISTORY_TABLE}') IS NOT NULL AS exists`,
+  );
+  return rows[0]!.exists;
+}
+
+// Flyway's test for an empty Postgres schema: no tables, views, sequences, types or functions of its
+// own (objects that belong to an extension do not count).
+async function schemaIsEmpty(client: PoolClient): Promise<boolean> {
+  const { rows } = await client.query<{ exists: boolean }>(`
+    SELECT EXISTS (
+      SELECT c.oid FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_catalog.pg_depend d ON d.objid = c.oid AND d.deptype = 'e'
+       WHERE n.nspname = current_schema() AND d.objid IS NULL AND c.relkind IN ('r', 'v', 'm', 'S', 'p', 'f')
+      UNION ALL
+      SELECT t.oid FROM pg_catalog.pg_type t
+        JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+        LEFT JOIN pg_catalog.pg_depend d ON d.objid = t.oid AND d.deptype = 'e'
+       WHERE n.nspname = current_schema() AND d.objid IS NULL AND t.typtype IN ('e', 'd')
+      UNION ALL
+      SELECT p.oid FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        LEFT JOIN pg_catalog.pg_depend d ON d.objid = p.oid AND d.deptype = 'e'
+       WHERE n.nspname = current_schema() AND d.objid IS NULL
+    ) AS exists`);
+  return !rows[0]!.exists;
+}
+
+async function insertBaseline(client: PoolClient): Promise<void> {
+  await client.query(
+    `INSERT INTO ${HISTORY_TABLE}
+       (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
+     VALUES (1, '1', '<< Flyway Baseline >>', 'BASELINE', '<< Flyway Baseline >>', NULL, current_user, 0, true)`,
+  );
 }
 
 async function createHistoryTable(client: PoolClient): Promise<void> {
@@ -132,19 +179,37 @@ async function maxInstalledRank(client: PoolClient): Promise<number> {
   return rows[0]?.max ?? 0;
 }
 
-// Flyway's validate-on-migrate: an applied script must be unchanged and still present, and no
-// earlier attempt may have failed half way.
+// Flyway's validate-on-migrate with the service's settings (outOfOrder false, ignoreMigrationPatterns
+// "*:future"): an applied script must be unchanged and still present unless it is newer than every
+// local one (a newer release ran first, as in a rollback), no earlier attempt may have failed half
+// way, and a pending script may not be older than the newest applied one.
 function validate(migrations: Migration[], applied: Map<string, AppliedMigration>): void {
   const local = new Map(migrations.map((m) => [m.version, m]));
+  const newestLocal = migrations.at(-1)?.version ?? '0';
+  const newestApplied = [...applied.keys()].sort(compareVersions).at(-1);
+  const problems: string[] = [];
   for (const [version, row] of applied) {
     const migration = local.get(version);
     if (!row.success) throw new Error(`Migration ${version} failed previously; repair the schema history first`);
-    if (!migration) throw new Error(`Applied migration ${version} is not available locally`);
+    if (!migration) {
+      if (compareVersions(version, newestLocal) < 0) {
+        problems.push(`Detected applied migration not resolved locally: ${version}.`);
+      }
+      continue;
+    }
     if (migration.checksum !== row.checksum) {
-      throw new Error(
-        `Migration checksum mismatch for version ${version}: applied ${row.checksum}, local ${migration.checksum}`,
+      problems.push(
+        `Migration checksum mismatch for migration version ${version}\n-> Applied to database : ${row.checksum}\n-> Resolved locally    : ${migration.checksum}`,
       );
     }
+  }
+  for (const migration of migrations) {
+    if (!applied.has(migration.version) && newestApplied && compareVersions(migration.version, newestApplied) < 0) {
+      problems.push(`Detected resolved migration not applied to database: ${migration.version}.`);
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(`Validate failed: Migrations have failed validation\n${problems.join('\n')}`);
   }
 }
 

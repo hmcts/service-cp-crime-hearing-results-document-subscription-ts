@@ -82,9 +82,17 @@ export class NotificationService {
     const payloadJson = JSON.stringify(payload);
     this.log.info(`sending ${subscribers.length} outbound notifications`);
 
-    for (const subscriber of subscribers) {
+    // The secrets are fetched from Key Vault for all subscribers at once rather than one after the
+    // other. The messages are still queued one at a time in subscriber order, and a failure stops at
+    // the same subscriber as in Java, after queueing the ones before it.
+    const signatures = subscribers.map((subscriber) =>
+      subscriber.key_id ? this.hmac.calculateSignature(subscriber.key_id, payloadJson) : undefined,
+    );
+    for (const signature of signatures) signature?.catch(() => undefined);
+
+    for (const [i, subscriber] of subscribers.entries()) {
       if (!subscriber.key_id) throw new Error('Hmac not found for client subscriptionId');
-      const signature = await this.hmac.calculateSignature(subscriber.key_id, payloadJson);
+      const signature = await signatures[i]!;
       if (subscriber.callback_url.startsWith(EXAMPLE_ENDPOINT)) {
         this.log.info(`Skipping notification for EXAMPLE callback endpoint:${subscriber.callback_url}`);
         continue;

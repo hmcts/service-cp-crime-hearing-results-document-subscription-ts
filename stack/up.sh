@@ -46,7 +46,8 @@ run hrds-artemis -p 61616:61616 --network-alias artemis -e ANONYMOUS_LOGIN=true 
   apache/activemq-artemis:latest-alpine
 
 # One database per service, so both can run side by side for the parity checks.
-until docker exec hrds-db pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
+# Over TCP: the entrypoint's temporary initdb server listens on the socket only, and restarts.
+until docker exec hrds-db pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 1; done
 for db in appdb_java appdb_ts; do
   docker exec hrds-db psql -U postgres -tc "select 1 from pg_database where datname = '$db'" | grep -q 1 ||
     docker exec hrds-db psql -U postgres -qc "create database $db"

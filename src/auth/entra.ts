@@ -1,8 +1,8 @@
 import { createLocalJWKSet, decodeJwt, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from 'jose';
-import { request } from 'undici';
+import { Agent, request } from 'undici';
 import type { AuthConfig } from '../config.js';
 import type { Logger } from '../logger.js';
-import { UUID_PATTERN } from '../validation.js';
+import { javaUuid } from '../uuid.js';
 
 // EntraTokenValidator: validates a Microsoft Entra app-only (client credentials) access token.
 //
@@ -147,37 +147,56 @@ function toClientId(claims: JWTPayload): string {
   if (azp === undefined || azp === null || (typeof azp === 'string' && azp.trim() === '')) {
     throw new TokenValidationError('MISSING_CLIENT_ID');
   }
-  if (typeof azp !== 'string' || !UUID_PATTERN.test(azp)) throw new TokenValidationError('MALFORMED_CLIENT_ID');
-  return azp.toLowerCase();
+  // UUID.fromString(azp), so the client id is canonical and lower case.
+  const clientId = typeof azp === 'string' ? javaUuid(azp) : undefined;
+  if (clientId === undefined) throw new TokenValidationError('MALFORMED_CLIENT_ID');
+  return clientId;
 }
 
-// Entra's signing keys, fetched once and cached so verification costs no outbound call per request
-// (the Nimbus JWKSource in AppConfig). An unknown kid triggers a refresh at most every 30 s, which is
-// how key rotation is picked up without a redeploy, and the last good key set is served for up to
-// 24 hours while Entra is unreachable.
+// Entra's signing keys, fetched once and cached so verification costs no outbound call per request.
+// Same behaviour as the Nimbus JWKSource in the Java service's AppConfig (cache with refresh-ahead,
+// rate limit, outage tolerance, and Nimbus's own HTTP timeouts):
+// - the key set is kept for the TTL; in its last 30 s a request starts a refresh in the background,
+//   and once the TTL has passed a request waits for the refresh;
+// - at most one fetch every 30 s, whatever triggered it (expiry or an unknown kid, which is how key
+//   rotation is picked up without a redeploy);
+// - if a fetch fails, the last good key set is kept for another TTL (up to 24 hours after the last
+//   successful fetch), so an Entra outage costs one short attempt per TTL rather than a wait on
+//   every request.
 export class JwksCache {
-  private static readonly REFRESH_TIMEOUT_MS = 15_000;
+  private static readonly REFRESH_AHEAD_MS = 30_000;
   private static readonly MIN_REFRESH_INTERVAL_MS = 30_000;
   private static readonly OUTAGE_TTL_MS = 24 * 3_600_000;
+  // Nimbus's default connect and read timeouts.
+  private static readonly HTTP_TIMEOUT_MS = 500;
 
   private keySet?: ReturnType<typeof createLocalJWKSet>;
   private fetchedAt = 0;
-  private lastAttempt = 0;
+  private expiresAt = 0;
+  private lastAttempt = Number.NEGATIVE_INFINITY;
   private inFlight?: Promise<void>;
+  private readonly agent = new Agent({
+    connect: { timeout: JwksCache.HTTP_TIMEOUT_MS },
+    headersTimeout: JwksCache.HTTP_TIMEOUT_MS,
+    bodyTimeout: JwksCache.HTTP_TIMEOUT_MS,
+  });
 
   constructor(
     private readonly jwksUri: string,
     private readonly ttlMs: number,
     private readonly log: Logger,
+    private readonly now: () => number = Date.now,
   ) {}
 
   async getKey(header: Parameters<ReturnType<typeof createLocalJWKSet>>[0]) {
-    if (!this.keySet || Date.now() - this.fetchedAt > this.ttlMs) await this.refresh(false);
+    const now = this.now();
+    if (!this.keySet || now >= this.expiresAt) await this.refresh();
+    else if (now >= this.expiresAt - JwksCache.REFRESH_AHEAD_MS) this.refresh().catch(() => undefined);
     try {
       return await this.current()(header);
     } catch (err) {
       if (!(err instanceof errors.JWKSNoMatchingKey)) throw err;
-      await this.refresh(true);
+      await this.refresh();
       return this.current()(header);
     }
   }
@@ -187,23 +206,34 @@ export class JwksCache {
     return this.keySet;
   }
 
-  private async refresh(unknownKid: boolean): Promise<void> {
-    if (unknownKid && Date.now() - this.lastAttempt < JwksCache.MIN_REFRESH_INTERVAL_MS) return;
-    this.inFlight ??= this.fetch().finally(() => (this.inFlight = undefined));
+  // Joins a fetch already running; otherwise starts one unless the last began under 30 s ago.
+  private async refresh(): Promise<void> {
+    if (!this.inFlight && this.now() - this.lastAttempt >= JwksCache.MIN_REFRESH_INTERVAL_MS) {
+      this.inFlight = this.fetch().finally(() => (this.inFlight = undefined));
+    }
     await this.inFlight;
   }
 
   private async fetch(): Promise<void> {
-    this.lastAttempt = Date.now();
+    this.lastAttempt = this.now();
     try {
-      const response = await request(this.jwksUri, { signal: AbortSignal.timeout(JwksCache.REFRESH_TIMEOUT_MS) });
-      if (response.statusCode !== 200) throw new Error(`JWKS fetch returned ${response.statusCode}`);
+      const response = await request(this.jwksUri, { dispatcher: this.agent });
+      if (response.statusCode !== 200) {
+        await response.body.dump();
+        throw new Error(`JWKS fetch returned ${response.statusCode}`);
+      }
       this.keySet = createLocalJWKSet((await response.body.json()) as JSONWebKeySet);
-      this.fetchedAt = Date.now();
+      this.fetchedAt = this.now();
+      this.expiresAt = this.fetchedAt + this.ttlMs;
     } catch (err) {
-      const stale = this.keySet !== undefined && Date.now() - this.fetchedAt < JwksCache.OUTAGE_TTL_MS;
+      const stale = this.keySet !== undefined && this.now() - this.fetchedAt < JwksCache.OUTAGE_TTL_MS;
       this.log.warn({ err }, stale ? 'JWKS refresh failed; serving cached keys' : 'JWKS fetch failed');
       if (!stale) throw err;
+      this.expiresAt = this.now() + this.ttlMs;
     }
+  }
+
+  close(): Promise<void> {
+    return this.agent.close();
   }
 }

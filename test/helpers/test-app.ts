@@ -10,7 +10,7 @@ import { loadConfig, type Config } from '../../src/config.js';
 import type { Logger } from '../../src/logger.js';
 import { Metrics } from '../../src/metrics.js';
 import { StubSecretStore } from '../../src/secret-store.js';
-import type { QueueSender } from '../../src/servicebus/queues.js';
+import { queueCorrelationId, type QueueSender } from '../../src/servicebus/queues.js';
 import { DocumentService } from '../../src/services/document-service.js';
 import { EventTypeService } from '../../src/services/event-type-service.js';
 import { NotificationService } from '../../src/services/notification-service.js';
@@ -32,8 +32,13 @@ export class RecordingQueue implements QueueSender {
 
   queueMessage(queueName: string, targetUrl: string | null, message: string, failureCount: number): Promise<void> {
     if (this.failWith) return Promise.reject(this.failWith);
-    this.messages.push({ queueName, targetUrl, message, failureCount, correlationId: undefined });
-    return Promise.resolve();
+    try {
+      const correlationId = queueCorrelationId();
+      this.messages.push({ queueName, targetUrl, message, failureCount, correlationId });
+      return Promise.resolve();
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
   }
 }
 

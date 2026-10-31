@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sign } from '../src/hmac.js';
 import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE } from '../src/servicebus/queues.js';
 import { createTestDatabase, type TestDatabase } from './helpers/db.js';
@@ -149,6 +149,57 @@ describe('POST /notifications', () => {
     );
   });
 
+  // Probed against the Java service: Jackson rejects impossible dates, which Date would roll over.
+  it.each(['2024-02-30T10:00:00Z', '2023-02-29T10:00:00Z', '2024-01-15T10:00Z'])(
+    'rejects the timestamp %s',
+    async (timestamp) => {
+      const res = await postNotification({ ...event, timestamp });
+      expect(res.statusCode).toBe(400);
+      expect(res.json<{ message: string }>().message).toContain('JSON parse error: ');
+      expect(t.queue.messages).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['1730368800.123456789', '2024-10-31T10:00:00.123456789Z'],
+    ['"1730368800.5"', '2024-10-31T10:00:00.500Z'],
+    ['1730368800', '2024-10-31T10:00:00Z'],
+  ])('reads the timestamp %s as epoch seconds, as Jackson does', async (timestamp, expected) => {
+    const body = JSON.stringify({ ...event, timestamp: 0 }).replace('"timestamp":0', `"timestamp":${timestamp}`);
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/notifications',
+      headers: { 'content-type': 'application/json' },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(202);
+    expect(JSON.parse(t.queue.messages[0]!.message)).toMatchObject({ timestamp: expected });
+  });
+
+  it('treats an empty timestamp as missing', async () => {
+    const res = await postNotification({ ...event, timestamp: '' });
+    expect(res.json<{ message: string }>().message).toBe('timestamp must not be null');
+  });
+
+  // Spring converts an empty optional header to null; the queue stage then fails on
+  // UUID.fromString(""), so Java answers 400 for a known event type and 202 for an unknown one.
+  it('accepts an empty X-Correlation-Id but cannot queue with it', async () => {
+    const known = await postNotification(event, { 'x-correlation-id': '' });
+    expect(known.statusCode).toBe(400);
+    expect(known.json()).toEqual({ error: 'invalid_request', message: 'Invalid UUID string: ' });
+    expect(t.queue.messages).toEqual([]);
+
+    const unknown = await postNotification({ ...event, eventType: 'NOT_A_TYPE' }, { 'x-correlation-id': '' });
+    expect(unknown.statusCode).toBe(202);
+  });
+
+  it('accepts a correlation id UUID.fromString accepts and queues its canonical form', async () => {
+    const res = await postNotification(event, { 'x-correlation-id': '1-1-1-1-1' });
+    expect(res.statusCode).toBe(202);
+    expect(res.headers['x-correlation-id']).toBe('1-1-1-1-1');
+    expect(t.queue.messages[0]!.correlationId).toBe('00000001-0001-0001-0001-000000000001');
+  });
+
   it('validates nested fields', async () => {
     const res = await postNotification({
       ...event,
@@ -236,6 +287,48 @@ describe('inbound and outbound processing', () => {
     await expect(t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message)).rejects.toThrow(
       'custodyEstablishmentDetails',
     );
+  });
+});
+
+describe('signing for several subscribers', () => {
+  it('fetches the secrets together, queues in subscriber order, and stops at a failure as Java does', async () => {
+    await subscribe('aaaaaaaa-6666-6666-6666-666666666666', 'https://subscriber.example.org/p1');
+    await subscribe('bbbbbbbb-7777-7777-7777-777777777777', 'https://subscriber.example.org/p2');
+    const getSecret = t.secrets.getSecret.bind(t.secrets);
+    let active = 0;
+    let maxActive = 0;
+    let failKey: string | undefined;
+    const spy = vi.spyOn(t.secrets, 'getSecret').mockImplementation(async (name) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      active--;
+      if (name === failKey) throw new Error('vault unavailable');
+      return getSecret(name);
+    });
+    const runInbound = async () => {
+      t.queue.messages.length = 0;
+      await postNotification(event);
+      const inbound = t.queue.messages.shift()!;
+      t.queue.messages.length = 0;
+      return t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message);
+    };
+    const queuedKeys = () => t.queue.messages.map((m) => (JSON.parse(m.message) as { keyId: string }).keyId);
+    try {
+      await runInbound();
+      const keys = queuedKeys();
+      expect(keys.length).toBeGreaterThanOrEqual(2);
+      // Every subscriber is signed, including one on the example endpoint that is then skipped.
+      expect(keys.length).toBeLessThanOrEqual(spy.mock.calls.length);
+      expect(maxActive).toBe(spy.mock.calls.length);
+
+      // The second subscriber's secret fails: the first is queued, nothing after it.
+      failKey = keys[1];
+      await expect(runInbound()).rejects.toThrow('vault unavailable');
+      expect(queuedKeys()).toEqual([keys[0]]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
