@@ -1,6 +1,18 @@
 # Java vs TypeScript benchmarks
 
 Run on 2026-10-27 with `scripts/benchmark.sh`. The figures are in `bench-results/20261027-cpu{1,2}`.
+
+**These figures are for an earlier build.** They were measured on the code of the first commit
+(6741371), before both reviews' fixes (28 and 31 October) and the companion review's (18
+November), and before the final Java fix. Changes since then are on measured paths: JSON bodies go
+through a parser that keeps the text of each number, and a create writes its secret inside the
+transaction (`POST /client-subscriptions`); the audit hook converts every correlation id with
+Java's UUID rules (every audited request); path ids are parsed with Java's UUID rules and stored
+timestamps are read as text (`GET /client-subscriptions/{id}`). The effect is probably small but
+has not been measured. None of the four scenarios downloads a document, so the memory figures do
+not include downloads (streamed by the port since the companion review; Java holds each one in a
+`byte[]`), and should not be used alone to size a pod. A re-run of the four scenarios on Linux,
+with the current TS build and the final Java fix, is pending.
 They compare three images on the same local stack (`stack/up.sh`: Postgres, the Service Bus
 emulator, WireMock for Material and callbacks, Artemis for audit):
 
@@ -149,6 +161,7 @@ state, including any out-of-memory kill, in `containers.log`.
 
 ```sh
 stack/up.sh
+docker rm -f hrds-java hrds-ts   # the benchmark starts each image alone; they share the emulator's queues
 docker build -t hrds-ts . && docker build -t bench-wrk scripts/wrk
 # hrds-java:original from the Java repo's main; hrds-java:fixed from fix/pooled-clients
 CPUS=1 scripts/benchmark.sh

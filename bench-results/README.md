@@ -1,7 +1,9 @@
 # Benchmark results
 
 Raw output of `scripts/benchmark.sh` and `scripts/queue-flow-check.ts`, summarised in
-[BENCHMARKS.md](../BENCHMARKS.md).
+[BENCHMARKS.md](../BENCHMARKS.md). The runs below are from 2026-10-27, on the code of the
+first commit (6741371), on an arm64 Mac: they predate both reviews and the companion review (see
+BENCHMARKS.md).
 
 | Directory | What |
 |---|---|
