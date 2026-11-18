@@ -318,6 +318,12 @@ const CASES: Case[] = [
   { name: 'mock callback: received', path: () => '/mock-callback/received', token: null },
   { name: 'delete', method: 'DELETE', path: SUB },
   { name: 'get after delete', path: SUB },
+  {
+    name: 'delete again, JSON content type and no body',
+    method: 'DELETE',
+    path: SUB,
+    headers: { 'Content-Type': 'application/json' },
+  },
 ];
 
 async function runCase(baseUrl: string, c: Case, ids: Ids): Promise<Result> {

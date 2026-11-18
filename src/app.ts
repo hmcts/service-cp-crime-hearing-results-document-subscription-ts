@@ -76,6 +76,17 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     });
   });
 
+  // No DELETE handler reads a body, and Spring ignores one (a DELETE with Content-Type:
+  // application/json and no body is a 204 in Java). Fastify would parse it, so it is left unread.
+  app.addHook('onRequest', (request, _reply, done) => {
+    if (request.method === 'DELETE') {
+      delete request.headers['content-type'];
+      delete request.headers['content-length'];
+      delete request.headers['transfer-encoding'];
+    }
+    done();
+  });
+
   // TracingFilter: a correlation id for every request except / and /actuator, taken from
   // X-Correlation-Id or generated, put on every log line and outbound call, and echoed back.
   app.addHook('onRequest', (request, reply, done) => {

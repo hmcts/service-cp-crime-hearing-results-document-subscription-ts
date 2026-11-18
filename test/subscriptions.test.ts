@@ -343,6 +343,22 @@ describe('GET, PUT and DELETE /client-subscriptions/{id}', () => {
     const again = await t.app.inject({ url, headers: { authorization: tokenFor(CLIENT_A) } });
     expect(again.statusCode).toBe(404);
   });
+
+  // Spring ignores a DELETE's body and content type; Fastify parsed it (400 for an empty JSON body).
+  it.each([
+    ['an empty JSON body', 'application/json', undefined],
+    ['a body that is not JSON', 'text/plain', 'not json'],
+  ])('ignores a delete with %s, as Java does', async (_name, contentType, payload) => {
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    const res = await t.app.inject({
+      method: 'DELETE',
+      url: `/client-subscriptions/${created.clientSubscriptionId}`,
+      headers: { authorization: tokenFor(CLIENT_A), 'content-type': contentType },
+      ...(payload !== undefined && { payload }),
+    });
+    expect(res.statusCode).toBe(204);
+    expect(await database.db.selectFrom('client').selectAll().execute()).toEqual([]);
+  });
 });
 
 describe('POST /client-subscriptions/{id}/secret/rotate', () => {
