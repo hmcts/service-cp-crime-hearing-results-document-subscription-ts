@@ -13,7 +13,7 @@ docker run -d --name hrds-ts --network hrds -p 4552:4550 \
   -v "$PWD/certs:/certs:ro" \
   -e NODE_EXTRA_CA_CERTS=/certs/ca.pem \
   -e DATASOURCE_URL=jdbc:postgresql://hrds-db:5432/appdb_ts \
-  -e ENVIRONMENT_NAME=DEVELOPER -e AUTH_MODE=OFF \
+  -e ENVIRONMENT_NAME=DEVELOPER -e AUTH_MODE=OFF -e AZURE_VAULT_ENABLED=false \
   -e MATERIAL_CLIENT_URL=http://wiremock:8080 \
   -e ARTEMIS_HOST_PRIMARY=hrds-artemis -e ARTEMIS_HOST_SECONDARY=hrds-artemis \
   -e "AZURE_SERVICE_BUS_URI=$SB" -e "AZURE_SERVICE_BUS_ADMIN_URI=$SB_ADMIN" \

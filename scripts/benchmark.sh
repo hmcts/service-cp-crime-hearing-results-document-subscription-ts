@@ -58,7 +58,7 @@ start_app() { # name image db [extra env...] -> prints ms from `docker run` to f
   docker run -d --name bench-app --network "$NET" -p "$PORT:4550" --cpus "$CPUS" --memory "$MEM" \
     -v "$ROOT/stack/certs:/certs:ro" "${runtime[@]}" \
     -e "DATASOURCE_URL=jdbc:postgresql://hrds-db:5432/$db" \
-    -e ENVIRONMENT_NAME=DEVELOPER -e AUTH_MODE=OFF -e MATERIAL_CLIENT_URL=http://wiremock:8080 \
+    -e ENVIRONMENT_NAME=DEVELOPER -e AUTH_MODE=OFF -e AZURE_VAULT_ENABLED=false -e MATERIAL_CLIENT_URL=http://wiremock:8080 \
     -e ARTEMIS_HOST_PRIMARY=hrds-artemis -e ARTEMIS_HOST_SECONDARY=hrds-artemis \
     -e "AZURE_SERVICE_BUS_URI=$SB" -e "AZURE_SERVICE_BUS_ADMIN_URI=$SB_ADMIN" "$@" "$image" >/dev/null
   until curl -sf -o /dev/null "http://localhost:$PORT/actuator/health"; do perl -e 'select(undef,undef,undef,0.02)'; done

@@ -12,7 +12,8 @@ openssl req -newkey rsa:2048 -nodes -subj '/CN=hrds-artemis' -keyout broker.key 
 printf 'subjectAltName=DNS:hrds-artemis,DNS:localhost\n' > san.ext
 openssl x509 -req -in broker.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 365 -extfile san.ext -out broker.pem 2>/dev/null
 openssl pkcs12 -export -in broker.pem -inkey broker.key -certfile ca.pem -passout pass:changeit -out broker.p12
-docker run --rm -v "$PWD:/certs" -w /certs eclipse-temurin:25-jre \
+# As the calling user, so that on Linux the trust store is not owned by root.
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/certs" -w /certs eclipse-temurin:25-jre \
   keytool -importcert -noprompt -alias hrds-local-ca -file ca.pem -keystore truststore.p12 -storetype PKCS12 -storepass changeit >/dev/null
 chmod 644 ./*
 rm -f broker.csr san.ext ca.srl

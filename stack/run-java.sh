@@ -13,7 +13,7 @@ docker run -d --name hrds-java --network hrds -p 4551:4550 \
   -v "$PWD/certs:/certs:ro" \
   -e JAVA_TOOL_OPTIONS='-Djavax.net.ssl.trustStore=/certs/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit' \
   -e DATASOURCE_URL=jdbc:postgresql://hrds-db:5432/appdb_java \
-  -e ENVIRONMENT_NAME=DEVELOPER -e AUTH_MODE=OFF \
+  -e ENVIRONMENT_NAME=DEVELOPER -e AUTH_MODE=OFF -e AZURE_VAULT_ENABLED=false \
   -e MATERIAL_CLIENT_URL=http://wiremock:8080 \
   -e ARTEMIS_HOST_PRIMARY=hrds-artemis -e ARTEMIS_HOST_SECONDARY=hrds-artemis \
   -e "AZURE_SERVICE_BUS_URI=$SB" -e "AZURE_SERVICE_BUS_ADMIN_URI=$SB_ADMIN" \
