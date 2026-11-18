@@ -85,6 +85,13 @@ Deliberate differences:
   every retry.
 - A request body over 1 MiB gets 413 (Fastify's limit; Spring has none for JSON).
 - The log line of an unexpected 500 includes the stack trace; Java logs the message only.
+- Two simultaneous creates for one client: both pass the duplicate check, and the second insert
+  violates `client_pkey`. Java answers that request 500 with the database's message (`could not
+  execute statement [ERROR: duplicate key value violates unique constraint "client_pkey" ...`, 30
+  of 30 runs against `hrds-java:original`) and has already written its HMAC secret to the vault.
+  The port answers 409 `subscription already exist with <id>`, as for a sequential duplicate. It
+  writes the secret inside the create's transaction, after the rows are inserted, so the losing
+  request writes no secret and a failed vault write leaves no subscription behind.
 
 Not ported: Micrometer's `http_server_requests_seconds`, `logback_events_total`, `hikaricp_*` and
 `jvm_*` metrics. `/actuator/prometheus` has the three `cp_auth_*` counters and Node's default

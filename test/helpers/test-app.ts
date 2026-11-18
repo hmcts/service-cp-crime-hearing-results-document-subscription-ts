@@ -64,6 +64,7 @@ export interface TestApp {
   audit: RecordingAudit;
   secrets: StubSecretStore;
   metrics: Metrics;
+  subscriptions: SubscriptionService;
   notifications: NotificationService;
   close(): Promise<void>;
 }
@@ -129,6 +130,7 @@ export async function buildTestApp(database: TestDatabase, options: TestAppOptio
     audit,
     secrets,
     metrics,
+    subscriptions,
     notifications,
     async close() {
       await app.close();

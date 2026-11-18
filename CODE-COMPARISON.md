@@ -197,6 +197,19 @@ Java fix branch has 387 (1 skipped). The TS line counts, coverage and test areas
 again after these changes; the Java figures are from `main`. The parity checks still match: 53/53 responses and 54/54 audit messages against
 both Java images, and 10/10 events through the queues.
 
+## Found by the companion review
+
+A companion review (2026-11-18, at e785324) added five findings and two corrections. Java's
+behaviour was checked on this stack before anything changed:
+
+- **Concurrent creates (F02).** Two simultaneous creates for one client both pass the duplicate
+  check; the second insert violates `client_pkey`. Java answered 201 + 500 in 30 of 30 runs (28
+  times the duplicate key message, twice a foreign key violation on `client_events`), with the
+  losing request's secret already written. The port now answers the loser 409, as for a sequential
+  duplicate, and writes the secret inside the transaction after the rows, so the loser writes none.
+  This is a deliberate difference (README); tests: `answers 409, not 500, to the loser of two
+  concurrent creates` and the two after it in `subscriptions.test.ts`.
+
 ## Re-running
 
 ```sh

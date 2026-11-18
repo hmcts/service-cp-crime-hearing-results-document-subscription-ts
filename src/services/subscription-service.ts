@@ -40,13 +40,10 @@ export class SubscriptionService {
   async createClientSubscription(clientId: string, request: ClientSubscriptionRequest): Promise<ClientSubscription> {
     this.log.info(`createClientSubscription clientId:${clientId} eventTypeCount:${request.eventTypes.length}`);
     const existing = await this.findClientByClientId(clientId);
-    if (existing) {
-      this.log.warn(`duplicate subscription request clientId:${clientId} subscriptionId:${existing.subscription_id}`);
-      throw statusError(409, `subscription already exist with ${existing.subscription_id}`);
-    }
+    if (existing) throw this.duplicate(clientId, existing);
 
     const eventTypeIds = await this.validateAndFetchEventTypeIds(request.eventTypes);
-    const keyPair = await this.hmac.createAndStoreNewKey();
+    const keyPair = this.hmac.newKey();
     const now = new Date();
     const client = {
       client_id: clientId,
@@ -56,17 +53,31 @@ export class SubscriptionService {
       updated_at: now,
     };
 
-    await this.db.transaction().execute(async (tx) => {
-      await tx.insertInto('client').values(client).execute();
-      await tx
-        .insertInto('client_events')
-        .values(eventTypeIds.map((id) => ({ subscription_id: client.subscription_id, event_type_id: id })))
-        .execute();
-      await tx
-        .insertInto('client_hmac')
-        .values({ subscription_id: client.subscription_id, key_id: keyPair.keyId })
-        .execute();
-    });
+    try {
+      await this.db.transaction().execute(async (tx) => {
+        await tx.insertInto('client').values(client).execute();
+        await tx
+          .insertInto('client_events')
+          .values(eventTypeIds.map((id) => ({ subscription_id: client.subscription_id, event_type_id: id })))
+          .execute();
+        await tx
+          .insertInto('client_hmac')
+          .values({ subscription_id: client.subscription_id, key_id: keyPair.keyId })
+          .execute();
+        // The secret is written once the rows are in place and before they commit: a create that
+        // loses a race for the client id fails at the insert above and never writes a secret, and
+        // a failed write rolls the rows back. (Java writes the secret first; deliberate difference.)
+        await this.hmac.storeKey(keyPair);
+      });
+    } catch (err) {
+      // Two creates for one client can both pass the check above. The loser's insert waits for the
+      // winner's commit and then violates client_pkey; it gets the same 409 as a sequential
+      // duplicate. Java answers 500 with the database message here (deliberate difference).
+      if (!isUniqueViolation(err, 'client_pkey')) throw err;
+      const winner = await this.findClientByClientId(clientId);
+      if (!winner) throw err;
+      throw this.duplicate(clientId, winner);
+    }
 
     this.log.info(`createClientSubscription complete clientId:${clientId} subscriptionId:${client.subscription_id}`);
     const instant = instantString(now);
@@ -185,6 +196,11 @@ export class SubscriptionService {
     return found.map((row) => row.id);
   }
 
+  private duplicate(clientId: string, existing: ClientRow): Error {
+    this.log.warn(`duplicate subscription request clientId:${clientId} subscriptionId:${existing.subscription_id}`);
+    return statusError(409, `subscription already exist with ${existing.subscription_id}`);
+  }
+
   private async fetchClient(clientId: string, subscriptionId: string): Promise<ClientRow> {
     const client = await this.findClient(clientId, subscriptionId);
     if (!client) throw notFound(CLIENT_NOT_FOUND);
@@ -203,6 +219,12 @@ export class SubscriptionService {
   private findClientByClientId(clientId: string): Promise<ClientRow | undefined> {
     return this.db.selectFrom('client').selectAll().where('client_id', '=', clientId).executeTakeFirst();
   }
+}
+
+// Postgres unique_violation (23505) on the named constraint.
+function isUniqueViolation(err: unknown, constraint: string): boolean {
+  const { code, constraint: name } = (err ?? {}) as { code?: unknown; constraint?: unknown };
+  return code === '23505' && name === constraint;
 }
 
 // ClientSubscriptionMapper: event types sorted, hmac only when a key pair is passed (create).

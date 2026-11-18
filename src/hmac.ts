@@ -25,10 +25,14 @@ export function isValidSignature(secret: Buffer, message: string, signature: str
 export class HmacManager {
   constructor(private readonly secrets: SecretStore) {}
 
-  async createAndStoreNewKey(): Promise<KeyPair> {
-    const keyPair = { keyId: `kid-v1-${randomUUID()}`, secret: randomBytes(SECRET_BYTES) };
+  // HmacManager.createAndStoreNewKey in two steps, so that the subscription service writes the
+  // secret only once the subscription's rows exist (see SubscriptionService.createClientSubscription).
+  newKey(): KeyPair {
+    return { keyId: `kid-v1-${randomUUID()}`, secret: randomBytes(SECRET_BYTES) };
+  }
+
+  async storeKey(keyPair: KeyPair): Promise<void> {
     await this.secrets.setSecret(keyPair.keyId, keyPair.secret.toString('base64'));
-    return keyPair;
   }
 
   async rotateSecret(keyId: string): Promise<string> {

@@ -94,6 +94,78 @@ describe('POST /client-subscriptions', () => {
     });
   });
 
+  // Java answers the loser of this race with 500 and the database's duplicate key message (30 of 30
+  // runs against hrds-java:original); the port answers 409, as for a sequential duplicate.
+  it('answers 409, not 500, to the loser of two concurrent creates, and writes one secret', async () => {
+    const setSecret = vi.spyOn(t.secrets, 'setSecret');
+    const lookups = vi.spyOn(
+      t.subscriptions as unknown as { findClientByClientId: () => unknown },
+      'findClientByClientId',
+    );
+    try {
+      let raced = 0;
+      for (let round = 0; round < 5; round++) {
+        const clientId = `0000000${round}-aaaa-4aaa-8aaa-000000000000`;
+        setSecret.mockClear();
+        lookups.mockClear();
+        const responses = await Promise.all([create(validRequest, clientId), create(validRequest, clientId)]);
+        const [winner, loser] = responses[0].statusCode === 201 ? responses : [responses[1], responses[0]];
+        expect([winner.statusCode, loser.statusCode]).toEqual([201, 409]);
+        const { clientSubscriptionId, hmac } = winner.json<{
+          clientSubscriptionId: string;
+          hmac: { keyId: string };
+        }>();
+        expect(errorOf(loser.body)).toEqual({
+          error: 'invalid_request',
+          message: `subscription already exist with ${clientSubscriptionId}`,
+        });
+        expect(setSecret.mock.calls.map(([name]) => name)).toEqual([hmac.keyId]);
+        const rows = await database.db.selectFrom('client').selectAll().where('client_id', '=', clientId).execute();
+        expect(rows.map((row) => row.subscription_id)).toEqual([clientSubscriptionId]);
+        // Three lookups: both duplicate checks passed, and the loser looked the winner up after the insert failed.
+        if (lookups.mock.calls.length === 3) raced++;
+      }
+      expect(raced).toBeGreaterThan(0);
+    } finally {
+      setSecret.mockRestore();
+      lookups.mockRestore();
+    }
+  });
+
+  it('answers 409 when the insert loses the race after the duplicate check, without writing a secret', async () => {
+    const first = (await create()).json<{ clientSubscriptionId: string; hmac: { secret: string } }>();
+    // The second create's duplicate check runs before the first has committed.
+    vi.spyOn(
+      t.subscriptions as unknown as { findClientByClientId: () => Promise<unknown> },
+      'findClientByClientId',
+    ).mockResolvedValueOnce(undefined);
+    const setSecret = vi.spyOn(t.secrets, 'setSecret');
+    try {
+      const res = await create();
+      expect(res.statusCode).toBe(409);
+      expect(errorOf(res.body).message).toBe(`subscription already exist with ${first.clientSubscriptionId}`);
+      expect(setSecret).not.toHaveBeenCalled();
+      expect(await t.secrets.getSecret('any')).toBe(first.hmac.secret);
+      expect(await database.db.selectFrom('client_hmac').selectAll().execute()).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('stores nothing when the secret cannot be written', async () => {
+    const setSecret = vi.spyOn(t.secrets, 'setSecret').mockRejectedValueOnce(new Error('vault unavailable'));
+    try {
+      const res = await create();
+      expect(res.statusCode).toBe(500);
+      expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'vault unavailable' });
+      expect(await database.db.selectFrom('client').selectAll().execute()).toEqual([]);
+      expect(await database.db.selectFrom('client_hmac').selectAll().execute()).toEqual([]);
+      expect((await create()).statusCode).toBe(201);
+    } finally {
+      setSecret.mockRestore();
+    }
+  });
+
   it.each([
     [{ eventTypes: ['WEE_Remand'] }, 'notificationEndpoint is required'],
     [
