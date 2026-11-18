@@ -10,6 +10,10 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 FROM ${BASE_IMAGE}
+# The service runs with node alone. The package managers that come with the base image are unused
+# at runtime and carry their own advisories (the image scan in CI), so they are removed.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 ENV NODE_ENV=production
 # The Java base image has the HMCTS internal CA in its trust store. Mount the CA bundle and set
 # NODE_EXTRA_CA_CERTS (e.g. /etc/ssl/certs/hmcts-ca.pem) for TLS to Artemis and internal services.
