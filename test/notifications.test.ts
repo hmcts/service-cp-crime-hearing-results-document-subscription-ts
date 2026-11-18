@@ -1,3 +1,7 @@
+import { once } from 'node:events';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { request } from 'undici';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sign } from '../src/hmac.js';
 import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE } from '../src/servicebus/queues.js';
@@ -386,4 +390,132 @@ describe('GET /client-subscriptions/{id}/documents/{documentId}', () => {
       'Access denied: subscription does not have access to this document',
     );
   });
+});
+
+// The download is streamed when Material declares the length, and read whole when Material sends it
+// chunked, so that the response carries the same Content-Length as Java's (from its byte[]).
+describe('document download size', () => {
+  const CHUNK = 64 * 1024;
+  const part = (fill: number) => Buffer.alloc(CHUNK, fill);
+  let blob: Server;
+  let blobUrl: string;
+  let release: () => void = () => undefined;
+  let limited: TestApp;
+  // The material id of each kind of response the blob server gives.
+  const VARIANTS: Record<string, string> = {
+    'declared-gated': 'd0c00000-0000-4000-8000-000000000001',
+    declared: 'd0c00000-0000-4000-8000-000000000002',
+    chunked: 'd0c00000-0000-4000-8000-000000000003',
+  };
+
+  beforeAll(async () => {
+    blob = createServer((req, res) => {
+      res.setHeader('content-type', 'application/pdf');
+      if (req.url === '/declared-gated') {
+        // The second half is sent only once the test has received the first half from the service.
+        res.setHeader('content-length', 2 * CHUNK);
+        res.write(part(1));
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        void gate.then(() => res.end(part(2)));
+      } else if (req.url === '/declared') {
+        res.setHeader('content-length', 2 * CHUNK);
+        res.end(Buffer.concat([part(1), part(2)]));
+      } else {
+        res.write(part(1));
+        setTimeout(() => res.end(part(2)), 10);
+      }
+    });
+    blob.listen(0, '127.0.0.1');
+    await once(blob, 'listening');
+    blobUrl = `http://127.0.0.1:${(blob.address() as AddressInfo).port}`;
+    material.routes.unshift((req) => {
+      const match = /\/material\/([0-9a-f-]+)\/(metadata|content)$/.exec(req.url);
+      const variant = match && Object.keys(VARIANTS).find((name) => VARIANTS[name] === match[1]);
+      if (!variant) return undefined;
+      if (match[2] === 'metadata') {
+        return { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fileName: 'big.pdf' }) };
+      }
+      return { body: `${blobUrl}/${variant}` };
+    });
+    await t.app.listen({ port: 0, host: '127.0.0.1' });
+    limited = await buildTestApp(database, {
+      materialUrl: material.url,
+      env: { MATERIAL_DOCUMENT_MAX_BYTES: String(CHUNK) },
+    });
+  });
+  afterAll(async () => {
+    await limited.close();
+    blob.closeAllConnections();
+    blob.close();
+  });
+
+  // A subscription and a document whose material id names the blob server's variant.
+  async function documentFor(variant: string) {
+    const clientId = `77777777-7777-4777-8777-${String(Math.floor(Math.random() * 1e12)).padStart(12, '0')}`;
+    const sub = await subscribe(clientId, 'https://subscriber.example.org/docs');
+    const { id } = await database.db
+      .selectFrom('event_type')
+      .select('id')
+      .where('event_name', '=', event.eventType)
+      .executeTakeFirstOrThrow();
+    const documentId = crypto.randomUUID();
+    await database.db
+      .insertInto('document_mapping')
+      .values({ document_id: documentId, material_id: VARIANTS[variant]!, event_type_id: id, created_at: new Date() })
+      .execute();
+    return { url: `/client-subscriptions/${sub.clientSubscriptionId}/documents/${documentId}`, clientId };
+  }
+
+  it('streams a document whose length Material declares, before Material has finished sending it', async () => {
+    const { url, clientId } = await documentFor('declared-gated');
+    const address = t.app.server.address() as AddressInfo;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('no response before Material finished: the body was buffered')), 5_000);
+    });
+    try {
+      const res = await Promise.race([
+        request(`http://127.0.0.1:${address.port}${url}`, { headers: { authorization: tokenFor(clientId) } }),
+        timeout,
+      ]);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-length']).toBe(String(2 * CHUNK));
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toBe('attachment; filename="big.pdf"');
+      const received: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of res.body as AsyncIterable<Buffer>) {
+        received.push(chunk);
+        total += chunk.length;
+        if (total >= CHUNK) release();
+      }
+      expect(Buffer.concat(received).equals(Buffer.concat([part(1), part(2)]))).toBe(true);
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
+  });
+
+  it.each(['declared', 'chunked'])('sends a %s document with its Content-Length, as Java does', async (variant) => {
+    const { url, clientId } = await documentFor(variant);
+    const res = await t.app.inject({ url, headers: { authorization: tokenFor(clientId) } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-length']).toBe(String(2 * CHUNK));
+    expect(res.headers['transfer-encoding']).toBeUndefined();
+    expect(res.rawPayload.equals(Buffer.concat([part(1), part(2)]))).toBe(true);
+  });
+
+  it.each(['declared', 'chunked'])(
+    'refuses a %s document over MATERIAL_DOCUMENT_MAX_BYTES (no limit by default)',
+    async (variant) => {
+      const { url, clientId } = await documentFor(variant);
+      const res = await limited.app.inject({ url, headers: { authorization: tokenFor(clientId) } });
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({
+        error: 'internal_error',
+        message: `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (${CHUNK})`,
+      });
+      expect(t.config.material.documentMaxBytes).toBe(0);
+    },
+  );
 });

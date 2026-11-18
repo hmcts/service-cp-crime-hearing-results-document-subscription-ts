@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import type { Logger } from '../logger.js';
 import type { HttpClient } from './http.js';
 
@@ -14,6 +15,11 @@ export interface MaterialMetadata {
   mimeType?: string;
   materialAddedDate?: string;
   externalLink?: string;
+}
+
+export interface DocumentStream {
+  body: Readable;
+  length: number | undefined;
 }
 
 export class MaterialClient {
@@ -44,9 +50,13 @@ export class MaterialClient {
     return response.body.toString('utf8');
   }
 
-  // The URL comes from Material (a pre-signed blob URL), not from the caller.
-  async getDocument(contentUrl: string): Promise<Buffer> {
-    return (await this.http.send('GET', contentUrl, {}, undefined, this.documentTimeoutMs)).body;
+  // The URL comes from Material (a pre-signed blob URL), not from the caller. The body is returned
+  // unread, with the length the response declares (undefined when it is sent chunked).
+  async openDocument(contentUrl: string): Promise<DocumentStream> {
+    const response = await this.http.stream(contentUrl, {}, this.documentTimeoutMs);
+    const declared = response.headers['content-length'];
+    const length = typeof declared === 'string' && /^\d+$/.test(declared) ? Number(declared) : undefined;
+    return { body: response.body, length };
   }
 
   private url(materialId: string, resource: 'metadata' | 'content'): string {

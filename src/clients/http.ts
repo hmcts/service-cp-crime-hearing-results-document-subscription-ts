@@ -1,4 +1,5 @@
 import { STATUS_CODES } from 'node:http';
+import type { Readable } from 'node:stream';
 import { Agent, request, type Dispatcher } from 'undici';
 import { CORRELATION_ID_HEADER, currentCorrelationId } from '../context.js';
 import type { Logger } from '../logger.js';
@@ -27,6 +28,13 @@ export interface HttpResponse {
   body: Buffer;
 }
 
+// A 2xx response whose body has not been read yet.
+export interface HttpStreamResponse {
+  statusCode: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: Readable;
+}
+
 export class HttpClient {
   private readonly agent: Dispatcher;
 
@@ -44,6 +52,35 @@ export class HttpClient {
     body?: string,
     timeoutMs = this.timeoutMs,
   ): Promise<HttpResponse> {
+    const response = await this.open(method, url, headers, body, timeoutMs);
+    const responseBody = Buffer.from(await response.body.arrayBuffer());
+    if (response.statusCode >= 400) {
+      throw new HttpStatusError(response.statusCode, responseBody.toString('utf8'));
+    }
+    return { statusCode: response.statusCode, headers: response.headers, body: responseBody };
+  }
+
+  // A GET whose body is handed over unread, so that it can be streamed on. The timeout still covers
+  // the whole call, body included. A 4xx or 5xx is read and thrown as send() does.
+  async stream(
+    url: string,
+    headers: Record<string, string> = {},
+    timeoutMs = this.timeoutMs,
+  ): Promise<HttpStreamResponse> {
+    const response = await this.open('GET', url, headers, undefined, timeoutMs);
+    if (response.statusCode >= 400) {
+      throw new HttpStatusError(response.statusCode, Buffer.from(await response.body.arrayBuffer()).toString('utf8'));
+    }
+    return { statusCode: response.statusCode, headers: response.headers, body: response.body };
+  }
+
+  private async open(
+    method: 'GET' | 'POST',
+    url: string,
+    headers: Record<string, string>,
+    body: string | undefined,
+    timeoutMs: number,
+  ): Promise<Dispatcher.ResponseData> {
     const correlationId = currentCorrelationId();
     // An empty correlation id is sent as an empty header, as RestTemplate does.
     const outboundHeaders =
@@ -63,11 +100,7 @@ export class HttpClient {
       target = next;
       response = await request(target, { method, headers: outboundHeaders, dispatcher: this.agent, signal });
     }
-    const responseBody = Buffer.from(await response.body.arrayBuffer());
-    if (response.statusCode >= 400) {
-      throw new HttpStatusError(response.statusCode, responseBody.toString('utf8'));
-    }
-    return { statusCode: response.statusCode, headers: response.headers, body: responseBody };
+    return response;
   }
 
   close(): Promise<void> {

@@ -31,8 +31,9 @@ with a local 5432.
 The same environment variables and defaults as the Java service (`application.yaml`), for example
 `DATASOURCE_URL` (a JDBC URL, converted), `AZURE_SERVICE_BUS_URI` / `AZURE_SERVICE_BUS_ADMIN_URI`,
 `MATERIAL_CLIENT_URL`, `AUTH_MODE` (`OFF` / `OBSERVE` / `ENFORCE`), `AUTH_TENANT_ID`, `AUTH_AUDIENCE`,
-`AZURE_VAULT_ENABLED`, `ARTEMIS_HOST_PRIMARY`, `AUDIT_ENABLED`, the purge crons and
-`SERVICE_BUS_RETRY_DURATIONS`. Invalid configuration fails at startup, including `AUTH_MODE=OFF` or
+`AZURE_VAULT_ENABLED`, `ARTEMIS_HOST_PRIMARY`, `AUDIT_ENABLED`, `AUDIT_BLOCK_ON_FAILURE`, the purge
+crons and `SERVICE_BUS_RETRY_DURATIONS`. `MATERIAL_DOCUMENT_TIMEOUT_MS` (5 minutes) and
+`MATERIAL_DOCUMENT_MAX_BYTES` (0, no limit) apply to the document download. Invalid configuration fails at startup, including `AUTH_MODE=OFF` or
 `OBSERVE` in DEV, STE, SIT, PRP or PRD (Java refuses these too).
 
 ## Java to TypeScript mapping
@@ -88,6 +89,16 @@ Deliberate differences:
 - Callback URLs are sent as stored. Java passes them to `RestTemplate` as URI templates, so an
   encoded character is encoded again (`%2F` is sent as `%252F`) and a URL containing `{` fails on
   every retry.
+- The document download is streamed. Java reads the whole PDF into a `byte[]` before answering;
+  the port passes it on as Material sends it when Material declares its length, with the same
+  status and headers (Content-Length included) and the same bytes. A document Material sends
+  chunked is read whole first, as Java does, so that the response still carries its
+  Content-Length. If the download from Material fails after the headers have been sent, the
+  client's connection is closed short of Content-Length; Java, which had not started answering,
+  returns 500. The 5-minute download timeout covers the whole transfer to the client, which a very
+  slow client could exceed; Java's covers only the read from Material.
+- `MATERIAL_DOCUMENT_MAX_BYTES` (default 0, no limit, as in Java) refuses a larger document with
+  500 `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (<n>)`, before anything is sent.
 - A request body over 1 MiB gets 413 (Fastify's limit; Spring has none for JSON).
 - The log line of an unexpected 500 includes the stack trace; Java logs the message only.
 - Two simultaneous creates for one client: both pass the duplicate check, and the second insert

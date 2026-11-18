@@ -61,7 +61,7 @@ export interface Config {
   hearingEventDisabledInDev: boolean;
   mockCallbackEnabled: boolean;
   database: DatabaseConfig;
-  material: { url: string; cjscppuid: string; timeoutMs: number; documentTimeoutMs: number };
+  material: { url: string; cjscppuid: string; timeoutMs: number; documentTimeoutMs: number; documentMaxBytes: number };
   callbackTimeoutMs: number;
   serviceBus: ServiceBusConfig;
   documentPurge: { retentionDays: number; cron: string; batchSize: number };
@@ -104,6 +104,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       // longer one for the document download, which streams a whole PDF (5 minutes).
       timeoutMs: integer('MATERIAL_CLIENT_TIMEOUT_MS', env.MATERIAL_CLIENT_TIMEOUT_MS ?? '30000', 1),
       documentTimeoutMs: integer('MATERIAL_DOCUMENT_TIMEOUT_MS', env.MATERIAL_DOCUMENT_TIMEOUT_MS ?? '300000', 1),
+      // Largest document the download passes on; 0 (the default) is no limit, as in Java.
+      documentMaxBytes: integer('MATERIAL_DOCUMENT_MAX_BYTES', env.MATERIAL_DOCUMENT_MAX_BYTES ?? '0', 0),
     },
     callbackTimeoutMs: integer('CALLBACK_TIMEOUT_MS', env.CALLBACK_TIMEOUT_MS ?? '30000', 1),
     serviceBus: {

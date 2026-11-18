@@ -9,6 +9,7 @@
 //
 // Both services must run with AUTH_MODE=OFF and auditing on; stack/up.sh starts what they need.
 // Subscription state is cleared in both databases first. Exits 1 on any difference.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import rhea, { type EventContext } from 'rhea';
@@ -22,6 +23,12 @@ const INCLUDE_QUEUE = process.env.PARITY_QUEUE === 'true';
 const CLIENT_A = '11111111-1111-1111-1111-111111111111';
 const CLIENT_B = '22222222-2222-2222-2222-222222222222';
 const CORRELATION_ID = 'c0ffee00-0000-4000-8000-00000000000a';
+// Documents seeded in both databases (WEE_Remand), whose material ids WireMock serves with a
+// declared Content-Length (a1) and chunked (a2): stack/wiremock/mappings/material-download-mapping.json.
+const DOCUMENTS = {
+  declared: { documentId: 'd0c00000-0000-4000-8000-0000000000d1', materialId: 'd0c00000-0000-4000-8000-0000000000a1' },
+  chunked: { documentId: 'd0c00000-0000-4000-8000-0000000000d2', materialId: 'd0c00000-0000-4000-8000-0000000000a2' },
+};
 
 type Compare = 'exact' | 'message-parts' | 'message-prefix' | 'event-types-unordered';
 
@@ -35,6 +42,8 @@ interface Case {
   rawBody?: string;
   compare?: Compare;
   capture?: (body: Record<string, unknown>, ids: Ids) => void;
+  // A document download: the body is compared by its SHA-256, and Content-Length is compared too.
+  binary?: boolean;
 }
 
 interface Ids {
@@ -224,6 +233,16 @@ const CASES: Case[] = [
     path: (ids) => `${SUB(ids)}/secret/rotate`,
     body: (ids: Ids) => ({ keyId: ids.keyId }),
   },
+  {
+    name: 'document: download, Material declares the length',
+    path: (ids) => `${SUB(ids)}/documents/${DOCUMENTS.declared.documentId}`,
+    binary: true,
+  },
+  {
+    name: 'document: download, Material sends it chunked',
+    path: (ids) => `${SUB(ids)}/documents/${DOCUMENTS.chunked.documentId}`,
+    binary: true,
+  },
   { name: 'document: unknown', path: (ids) => `${SUB(ids)}/documents/6c198796-08bb-4803-b456-fa0c29ca6021` },
   {
     name: "document: another client's subscription",
@@ -339,7 +358,11 @@ async function runCase(baseUrl: string, c: Case, ids: Ids): Promise<Result> {
     headers['Content-Type'] ??= 'application/json';
   }
   const response = await fetch(baseUrl + c.path(ids), { method: c.method ?? 'GET', headers, body });
-  const text = await response.text();
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const text =
+    c.binary && response.ok
+      ? `sha256:${createHash('sha256').update(bytes).digest('hex')} bytes:${bytes.length}`
+      : bytes.toString('utf8');
   if (c.capture && response.ok) c.capture(JSON.parse(text) as Record<string, unknown>, ids);
   const pick = (name: string) => response.headers.get(name) ?? '';
   return {
@@ -353,6 +376,7 @@ async function runCase(baseUrl: string, c: Case, ids: Ids): Promise<Result> {
           ? '<generated>'
           : '',
       'content-disposition': pick('content-disposition'),
+      ...(c.binary && { 'content-length': pick('content-length') }),
     },
     body: text,
   };
@@ -405,6 +429,13 @@ async function resetDatabase(url: string): Promise<void> {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   await client.query('TRUNCATE client_hmac, client_events, client, document_mapping CASCADE');
+  for (const { documentId, materialId } of Object.values(DOCUMENTS)) {
+    await client.query(
+      `INSERT INTO document_mapping (document_id, material_id, event_type_id, created_at)
+       SELECT $1, $2, id, now() FROM event_type WHERE event_name = 'WEE_Remand'`,
+      [documentId, materialId],
+    );
+  }
   await client.end();
 }
 

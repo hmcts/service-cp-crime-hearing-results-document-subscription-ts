@@ -276,7 +276,8 @@ describe('outbound timeouts', () => {
     stub.routes.push(() => ({ body: '{"materialId":"m"}', delayMs: 500 }));
     try {
       await expect(material.getMetadata('m')).rejects.toThrow();
-      expect((await material.getDocument(`${stub.url}/blob`)).toString()).toBe('{"materialId":"m"}');
+      const document = await material.openDocument(`${stub.url}/blob`);
+      expect(Buffer.concat((await document.body.toArray()) as Buffer[]).toString()).toBe('{"materialId":"m"}');
     } finally {
       await http.close();
       await stub.close();

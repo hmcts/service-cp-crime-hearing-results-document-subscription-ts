@@ -73,11 +73,16 @@ export function notificationRoutes(
         throw statusError(403, 'Access denied: subscription does not have access to this document');
       }
       const content = await documents.getDocumentContent(documentId);
-      if (content.fileName === undefined)
+      if (content.fileName === undefined) {
+        if (!Buffer.isBuffer(content.body)) content.body.destroy();
         throw new HttpError(500, 'Material metadata has no fileName', 'internal_error', 'Exception');
+      }
+      // Streamed when Material declared the length (see DocumentContent). If the transfer fails part
+      // way, the connection is closed short of Content-Length; Java, having read the whole document
+      // first, answers 500 instead.
       return reply
         .type('application/pdf')
-        .header('content-length', content.body.length)
+        .header('content-length', content.length)
         .header('content-disposition', `attachment; filename="${formUrlEncode(content.fileName)}"`)
         .send(content.body);
     },

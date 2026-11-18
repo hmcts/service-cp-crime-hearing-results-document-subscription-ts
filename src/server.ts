@@ -50,7 +50,12 @@ const material = new MaterialClient(
   config.material.documentTimeoutMs,
 );
 const serviceBus = new ServiceBus(config.serviceBus, config.vault.clientId, namedLogger(logger, 'ServiceBusService'));
-const documents = new DocumentService(db, material, namedLogger(logger, 'DocumentService'));
+const documents = new DocumentService(
+  db,
+  material,
+  namedLogger(logger, 'DocumentService'),
+  config.material.documentMaxBytes,
+);
 const subscriptions = new SubscriptionService(db, hmac, namedLogger(logger, 'SubscriptionService'));
 const eventTypes = new EventTypeService(db, namedLogger(logger, 'EventTypeService'));
 const notifications = new NotificationService(

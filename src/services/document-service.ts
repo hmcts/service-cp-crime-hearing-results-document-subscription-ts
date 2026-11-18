@@ -1,13 +1,18 @@
 import { randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
 import type { MaterialClient } from '../clients/material-client.js';
 import type { Db } from '../db/database.js';
-import { statusError } from '../errors.js';
+import { HttpError, statusError } from '../errors.js';
 import type { Logger } from '../logger.js';
 
 // DocumentService: the public document id handed to subscribers maps to a Material material id.
 
+// The body is streamed when Material declares its length. Java reads the whole document into a
+// byte[] and sends its length as Content-Length; a response sent chunked is therefore read whole
+// here too, so that the client gets the same Content-Length.
 export interface DocumentContent {
-  body: Buffer;
+  body: Readable | Buffer;
+  length: number;
   fileName: string | undefined;
 }
 
@@ -16,6 +21,8 @@ export class DocumentService {
     private readonly db: Db,
     private readonly material: MaterialClient,
     private readonly log: Logger,
+    // 0: no limit.
+    private readonly maxBytes = 0,
   ) {}
 
   async saveDocumentMapping(materialId: string, eventType: string): Promise<string> {
@@ -65,7 +72,38 @@ export class DocumentService {
       this.material.getContentUrl(row.material_id),
     ]);
     this.log.info(`fetching document bytes for materialId:${row.material_id}`);
-    return { body: await this.material.getDocument(contentUrl), fileName: metadata.fileName };
+    const document = await this.material.openDocument(contentUrl);
+    if (document.length !== undefined) {
+      if (this.tooLarge(document.length)) {
+        document.body.destroy();
+        throw this.tooLargeError();
+      }
+      return { body: document.body, length: document.length, fileName: metadata.fileName };
+    }
+    const chunks: Buffer[] = [];
+    let length = 0;
+    for await (const chunk of document.body as AsyncIterable<Buffer>) {
+      length += chunk.length;
+      if (this.tooLarge(length)) {
+        document.body.destroy();
+        throw this.tooLargeError();
+      }
+      chunks.push(chunk);
+    }
+    return { body: Buffer.concat(chunks, length), length, fileName: metadata.fileName };
+  }
+
+  private tooLarge(length: number): boolean {
+    return this.maxBytes > 0 && length > this.maxBytes;
+  }
+
+  private tooLargeError(): HttpError {
+    return new HttpError(
+      500,
+      `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (${this.maxBytes})`,
+      'internal_error',
+      'Exception',
+    );
   }
 
   // Daily purge in bounded batches, each its own statement, so a backlog never loads the table into

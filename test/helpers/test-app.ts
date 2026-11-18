@@ -97,7 +97,7 @@ export async function buildTestApp(database: TestDatabase, options: TestAppOptio
   const queue = new RecordingQueue();
   const audit = new RecordingAudit();
   const metrics = new Metrics(false);
-  const documents = new DocumentService(database.db, material, logger);
+  const documents = new DocumentService(database.db, material, logger, config.material.documentMaxBytes);
   const hmac = new HmacManager(secrets);
   const subscriptions = new SubscriptionService(database.db, hmac, logger);
   const notifications = new NotificationService(

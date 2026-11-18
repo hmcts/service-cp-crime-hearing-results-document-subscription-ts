@@ -214,6 +214,15 @@ behaviour was checked on this stack before anything changed:
   missing: ...`, or 404 for a delete) and the port returns the committed response, as already
   listed in the deliberate differences. Five tests in `subscriptions.test.ts` (one per write, and
   the default).
+- **Whole-document buffering (F03).** Both services held each PDF in memory before answering. The
+  port now streams the download when Material declares the length, and reads a chunked one whole
+  (bounded by the new `MATERIAL_DOCUMENT_MAX_BYTES`, off by default) so that the response carries
+  the same Content-Length as Java's. The parity check now downloads a document both ways (WireMock
+  serves it with a Content-Length and chunked) and compares status, content type, content
+  disposition, Content-Length and the bytes: identical. A test holds back the second half of a
+  document until the client has received the first, which fails if the body is buffered. The
+  differences on failure part way through and on the timeout are in the README. Memory under
+  concurrent downloads has not been measured again.
 - **Concurrent creates (F02).** Two simultaneous creates for one client both pass the duplicate
   check; the second insert violates `client_pkey`. Java answered 201 + 500 in 30 of 30 runs (28
   times the duplicate key message, twice a foreign key violation on `client_events`), with the
