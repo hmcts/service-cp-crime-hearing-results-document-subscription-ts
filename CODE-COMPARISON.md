@@ -87,9 +87,11 @@ Tests by area. Java counts are executed tests from the JUnit reports; TS counts 
 | Errors, tracing, logging, actuator, config, migrations, formats | 65 | 103 |
 | **Total** | **382** | **216** |
 
-On top of the tests, the parity scripts compare the two services directly: 53 API requests and 54
-audit messages (`scripts/parity-check.ts`) and 10 events through the queues to signed callbacks
-(`scripts/queue-flow-check.ts`), all matching.
+On top of the tests, the parity scripts compare the two services directly, with token checks off
+(`AUTH_MODE=OFF`): 55 requests on status, content type, three named headers and normalised body,
+and 56 audit messages (`scripts/parity-check.ts`; 52 requests and 54 messages before the companion
+review), and 10 events through the queues to signed callbacks (`scripts/queue-flow-check.ts`), all
+matching. Enforced token validation is covered by the TS tests but was not compared with Java.
 
 The counts differ by a factor of three but the behaviour covered is close, because one TS HTTP test
 usually covers what Java tests three times (controller unit test with mocks, service unit test,
@@ -194,8 +196,9 @@ Java service (`hrds-java:original`) with the same input:
 
 After these, the TS suite has 216 tests (all passing with the Artemis and Service Bus tests on); the
 Java fix branch has 387 (1 skipped). The TS line counts, coverage and test areas above were measured
-again after these changes; the Java figures are from `main`. The parity checks still match: 53/53 responses and 54/54 audit messages against
-both Java images, and 10/10 events through the queues.
+again after these changes; the Java figures are from `main`. The parity checks still match: all 52 responses and
+54 audit messages against both Java images (reported by the script as 53/53), and 10/10 events
+through the queues.
 
 ## Found by the companion review
 

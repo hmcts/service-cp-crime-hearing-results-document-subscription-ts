@@ -1,13 +1,16 @@
 // Runs the same API scenario against the Java service and the TypeScript port and compares every
-// response (status, content type, key headers, normalised body) and every audit message each one
-// published to Artemis.
+// response (status, content type, the WWW-Authenticate, X-Correlation-Id and Content-Disposition
+// headers, normalised body; Content-Length and the bytes' SHA-256 for a document download) and every
+// audit message each one published to Artemis. The summary counts each request and the audit
+// stream as one check each.
 //
 //   JAVA_URL=http://localhost:4551 TS_URL=http://localhost:4552 \
 //   JAVA_DB=postgresql://postgres:postgres@localhost:5433/appdb_java \
 //   TS_DB=postgresql://postgres:postgres@localhost:5433/appdb_ts \
 //   npx tsx scripts/parity-check.ts
 //
-// Both services must run with AUTH_MODE=OFF and auditing on; stack/up.sh starts what they need.
+// Both services must run with AUTH_MODE=OFF and auditing on; stack/up.sh starts what they need. So
+// the auth cases are those of the unverified mode; enforced token validation is not compared.
 // Subscription state is cleared in both databases first. Exits 1 on any difference.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

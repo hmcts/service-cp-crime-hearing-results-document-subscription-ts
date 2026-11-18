@@ -68,11 +68,21 @@ database migrated by either service is accepted by the other.
 
 ## Parity with the Java service
 
-Two scripts compare the services, both against the local stack:
+Two scripts compare the services, both against the local stack and both with token checks off
+(`AUTH_MODE=OFF`, as `stack/run-java.sh` and `stack/run-ts.sh` start them):
 
-- `scripts/parity-check.ts`: 53 API requests covering every operation, validation and auth errors,
-  plus every audit message each service publishes. All 53 responses and all 54 audit messages
-  matched, after normalising generated ids and timestamps.
+- `scripts/parity-check.ts`: 55 requests covering every operation, validation errors, two document
+  downloads, and the auth errors of the unverified mode (no or a non-Bearer `Authorization` header,
+  a malformed token, a token without a client id, a client id that is not a UUID), plus every audit
+  message each service publishes. With token checks off, the 55 requests matched on status,
+  content type, three named headers (`WWW-Authenticate`, `X-Correlation-Id`, `Content-Disposition`;
+  a generated correlation id is compared as present or absent) and normalised body (generated ids,
+  keys, secrets and timestamps replaced), and the downloads also on `Content-Length` and the bytes.
+  The 56 audit messages matched too. Enforced token validation (`AUTH_MODE=ENFORCE`, which DEV,
+  STE, SIT, PRP and PRD require) is covered by the TypeScript tests, but was not compared with the
+  Java service. Before the companion review the check had 52 requests and 54 audit messages; it
+  reported "53/53", the requests and the audit stream, which earlier versions of this README
+  described as 53 requests.
 - `scripts/queue-flow-check.ts`: the asynchronous path end to end, one service at a time (they
   share the emulator's queues). POST /notifications, the inbound queue, the Material metadata call,
   the outbound queue and the signed callback to each subscriber, observed through WireMock. All 10
