@@ -20,7 +20,21 @@ npm test                   # needs the stack's Postgres; TEST_ARTEMIS_HOST=local
                            # add the Artemis and Service Bus emulator tests
 docker build -t hrds-ts .
 stack/run-ts.sh            # the image on :4552 against the stack; stack/run-java.sh runs a Java image on :4551
+scripts/smoke-image.sh     # starts the image against Postgres and Artemis and checks real requests
 ```
+
+The Artemis, certificate and Service Bus tests skip when what they need is missing.
+`TEST_REQUIRE` (comma-separated: `certs`, `artemis`, `service-bus`) names the ones that must run:
+a missing one is then a failing test, not a skip.
+
+CI (`.github/workflows/ci.yml`) runs, on every push and pull request: the runtime dependency scan
+(`npm audit --omit=dev --audit-level=high`; all dependencies are reported without failing the
+build), the generated-types check, type checking, linting, formatting, and the tests with
+coverage against Postgres and a TLS Artemis started by `stack/artemis.sh` (`TEST_REQUIRE=certs,artemis`).
+A second job builds the image, starts it against Postgres and Artemis (`scripts/smoke-image.sh`:
+health, the event types, a subscription created and read back, all audited) and scans it with
+Trivy (fixable high and critical). The Service Bus emulator tests run in a third job, on weekday
+nights and by hand (`workflow_dispatch`), against the whole stack with nothing skipped.
 
 The stack uses `docker run` (no Compose). The Service Bus emulator needs SQL Edge, an amd64 image:
 on an arm64 Mac start Colima with `--vz-rosetta`. Postgres listens on 5433 so it does not clash

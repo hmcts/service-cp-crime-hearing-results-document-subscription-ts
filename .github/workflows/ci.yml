@@ -4,9 +4,21 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The Service Bus emulator tests (job service-bus) run on a schedule and by hand.
+  schedule:
+    - cron: '30 2 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ARTEMIS_IMAGE: apache/activemq-artemis:2.44.0-alpine
+  TRIVY_IMAGE: aquasec/trivy:0.76.2
 
 jobs:
   build:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -24,11 +36,76 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Dependency scan, runtime dependencies (fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency scan, all dependencies (report only; dev tools are not shipped)
+        run: npm audit --audit-level=high
+        continue-on-error: true
       - name: Generated API types are up to date
         run: npm run generate:api && git diff --exit-code src/generated
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
-      - run: npm run coverage
+      # Throwaway certificates and a TLS Artemis, so that the audit broker-error tests and the
+      # Artemis integration test run. TEST_REQUIRE makes them fail, not skip, if either is missing.
+      - name: Start Artemis
+        run: stack/artemis.sh
+      - name: Tests with coverage
+        run: npm run coverage
+        env:
+          TEST_ARTEMIS_HOST: localhost
+          TEST_REQUIRE: certs,artemis
       - run: npm run build
-      - run: docker build -t service-cp-crime-hearing-results-document-subscription .
+
+  # The built image, started against Postgres and Artemis and sent real requests, then scanned.
+  image:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start Artemis
+        run: stack/artemis.sh
+      - run: docker build -t hrds-ts:ci .
+      - name: Start the image and check real requests
+        run: scripts/smoke-image.sh hrds-ts:ci
+      - name: Image scan (fails on fixable high or critical)
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE"
+          image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress hrds-ts:ci
+
+  # The whole suite against the full local stack, Service Bus emulator included: retry, dead-letter
+  # and raw-body handling are only tested there. Nightly on weekdays, or from the Actions tab.
+  service-bus:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Start the stack (Postgres, Service Bus emulator, WireMock, Artemis)
+        run: |
+          stack/up.sh
+          timeout 300 sh -c 'until docker logs hrds-servicebus 2>&1 | grep -q "Emulator Service is Successfully Up"; do sleep 2; done'
+          timeout 120 sh -c 'until docker logs hrds-artemis 2>&1 | grep -q AMQ221007; do sleep 1; done'
+      - name: Tests with coverage, nothing skipped
+        run: npm run coverage
+        env:
+          TEST_ARTEMIS_HOST: localhost
+          TEST_SERVICE_BUS: '1'
+          TEST_REQUIRE: certs,artemis,service-bus
+      - name: Emulator logs
+        if: failure()
+        run: docker logs hrds-servicebus 2>&1 | tail -200

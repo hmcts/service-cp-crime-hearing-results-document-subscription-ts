@@ -3,6 +3,7 @@ import { createServer, type AddressInfo, type Socket } from 'node:net';
 import rhea, { type EventContext } from 'rhea';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ArtemisAuditSender, checkBrokerConnectivity } from '../src/audit/audit.js';
+import { canRun } from './helpers/integration.js';
 import { capturingLogger } from './helpers/logging.js';
 
 // A broker that closes the link or the connection with an error must not take the service down:
@@ -18,7 +19,7 @@ async function until(condition: () => boolean, timeoutMs = 10_000): Promise<void
   }
 }
 
-describe.skipIf(!HAVE_CERTS)('ArtemisAuditSender against a broker that closes with errors', () => {
+describe.skipIf(!canRun('certs', HAVE_CERTS))('ArtemisAuditSender against a broker that closes with errors', () => {
   const cleanup: (() => Promise<void> | void)[] = [];
   afterEach(async () => {
     for (const fn of cleanup.splice(0).reverse()) await fn();

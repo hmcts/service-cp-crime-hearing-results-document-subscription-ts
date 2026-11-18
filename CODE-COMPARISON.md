@@ -223,6 +223,15 @@ behaviour was checked on this stack before anything changed:
   document until the client has received the first, which fails if the body is buffered. The
   differences on failure part way through and on the timeout are in the README. Memory under
   concurrent downloads has not been measured again.
+- **CI skipped the tests that protect the audit fix and the queue path (F04).** CI now generates
+  the throwaway certificates and starts a TLS Artemis, so the two audit broker-error tests and the
+  two Artemis integration tests run on every push; the Service Bus emulator tests run in a nightly
+  and manual job against the whole stack. `TEST_REQUIRE` turns a skip into a failure where CI
+  expects the tests to run. A job builds the image, starts it against Postgres and Artemis and
+  sends it real requests, then scans it with Trivy; the runtime dependencies are scanned with
+  `npm audit`. Getting both scans clean took a lock file update (`@azure/msal-node`,
+  `fast-xml-parser`) and removing the base image's unused npm from the runtime stage. The
+  workflow was checked with actionlint and its steps run locally; it has not run on GitHub.
 - **Concurrent creates (F02).** Two simultaneous creates for one client both pass the duplicate
   check; the second insert violates `client_pkey`. Java answered 201 + 500 in 30 of 30 runs (28
   times the duplicate key message, twice a foreign key violation on `client_events`), with the

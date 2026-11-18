@@ -4,6 +4,7 @@ import { HttpStatusError } from '../src/clients/http.js';
 import { currentCorrelationId, requestContext } from '../src/context.js';
 import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, QUEUE_NAMES } from '../src/servicebus/queues.js';
 import { ServiceBus } from '../src/servicebus/service-bus.js';
+import { canRun } from './helpers/integration.js';
 import { capturingLogger } from './helpers/logging.js';
 
 // Runs against the Service Bus emulator (stack/up.sh) when TEST_SERVICE_BUS is set. It uses the
@@ -24,7 +25,7 @@ async function until(condition: () => boolean | Promise<boolean>, timeoutMs = 90
   }
 }
 
-describe.skipIf(!ENABLED)('Service Bus', { timeout: TIMEOUT_MS }, () => {
+describe.skipIf(!canRun('service-bus', ENABLED))('Service Bus', { timeout: TIMEOUT_MS }, () => {
   const { logger, lines } = capturingLogger();
   const raw = new ServiceBusClient(CONNECTION);
   const calls: { queueName: string; targetUrl: string | null; message: string; correlationId?: string }[] = [];
