@@ -450,6 +450,134 @@ describe('auditing', () => {
   });
 });
 
+// What a client gets when the REQUEST message was sent, the write committed, and then the RESPONSE
+// message failed. Kept as Java does it (README, "Known issues in both services"); the same requests
+// against hrds-java:original, with a broker that refused the RESPONSE message, gave the same answers.
+describe('a failed RESPONSE audit message after a committed write, with AUDIT_BLOCK_ON_FAILURE=true', () => {
+  let blocking: TestApp;
+  beforeAll(async () => {
+    blocking = await buildTestApp(database, { env: { AUDIT_BLOCK_ON_FAILURE: 'true' } });
+  });
+  afterAll(() => blocking.close());
+
+  const send = (method: 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown) =>
+    blocking.app.inject({
+      method,
+      url,
+      headers: {
+        authorization: tokenFor(CLIENT_A),
+        ...(body !== undefined && { 'content-type': 'application/json' }),
+      },
+      ...(body !== undefined && { payload: JSON.stringify(body) }),
+    });
+  // Lets the REQUEST message through and fails the RESPONSE message of the next request.
+  const failNextResponse = async (request: () => ReturnType<typeof send>) => {
+    blocking.audit.messages.length = 0;
+    blocking.audit.failAfter = 1;
+    try {
+      return await request();
+    } finally {
+      blocking.audit.failAfter = Infinity;
+    }
+  };
+  const expectRefused = (res: Awaited<ReturnType<typeof send>>) => {
+    expect(res.statusCode).toBe(403);
+    expect(res.headers['content-type']).toMatch(/^text\/plain/);
+    expect(res.body).toBe('Audit failure');
+    expect(blocking.audit.messages.map((m) => (m as { content: { eventType: string } }).content.eventType)).toEqual([
+      'REQUEST',
+    ]);
+  };
+  const clientRow = () =>
+    database.db
+      .selectFrom('client')
+      .leftJoin('client_hmac', 'client_hmac.subscription_id', 'client.subscription_id')
+      .select(['client.subscription_id', 'client.callback_url', 'client.updated_at', 'client_hmac.key_id'])
+      .where('client.client_id', '=', CLIENT_A)
+      .executeTakeFirst();
+  const subscribe = async () =>
+    (await send('POST', '/client-subscriptions', validRequest)).json<{
+      clientSubscriptionId: string;
+      hmac: { keyId: string; secret: string };
+    }>();
+
+  it('create: 403, although the subscription and its secret are stored; the retry is a 409', async () => {
+    const res = await failNextResponse(() => send('POST', '/client-subscriptions', validRequest));
+    expectRefused(res);
+    const row = await clientRow();
+    expect(row?.key_id).toMatch(/^kid-v1-/);
+    // The only response that would have carried the key id and secret was replaced.
+    const secret = await blocking.secrets.getSecret(row!.key_id!);
+    expect(secret).toBeDefined();
+    expect(res.body).not.toContain(row!.key_id!);
+    expect(res.body).not.toContain(secret!);
+
+    const retry = await send('POST', '/client-subscriptions', validRequest);
+    expect(retry.statusCode).toBe(409);
+    expect(errorOf(retry.body).message).toBe(`subscription already exist with ${row!.subscription_id}`);
+    // Without the key id the client cannot rotate to a secret it knows.
+    const rotate = await send('POST', `/client-subscriptions/${row!.subscription_id}/secret/rotate`, {
+      keyId: 'kid-v1-unknown',
+    });
+    expect(rotate.statusCode).toBe(404);
+  });
+
+  it('update: 403, although the new callback URL and event types are stored', async () => {
+    const { clientSubscriptionId } = await subscribe();
+    const res = await failNextResponse(() =>
+      send('PUT', `/client-subscriptions/${clientSubscriptionId}`, {
+        notificationEndpoint: { callbackUrl: 'https://client.example.org/v2' },
+        eventTypes: ['WEE_Detention'],
+      }),
+    );
+    expectRefused(res);
+    expect((await clientRow())?.callback_url).toBe('https://client.example.org/v2');
+    const events = await database.db
+      .selectFrom('client_events as ce')
+      .innerJoin('event_type as et', 'et.id', 'ce.event_type_id')
+      .select('et.event_name')
+      .where('ce.subscription_id', '=', clientSubscriptionId)
+      .execute();
+    expect(events.map((e) => e.event_name)).toEqual(['WEE_Detention']);
+  });
+
+  it('rotate: 403, although the secret was replaced; the client has neither the old nor the new one', async () => {
+    const { clientSubscriptionId, hmac } = await subscribe();
+    const res = await failNextResponse(() =>
+      send('POST', `/client-subscriptions/${clientSubscriptionId}/secret/rotate`, { keyId: hmac.keyId }),
+    );
+    expectRefused(res);
+    const stored = await blocking.secrets.getSecret(hmac.keyId);
+    expect(stored).not.toBe(hmac.secret);
+    expect(res.body).not.toContain(stored!);
+  });
+
+  it('delete: 403, although the subscription is deleted; the retry is a 404', async () => {
+    const { clientSubscriptionId } = await subscribe();
+    const res = await failNextResponse(() => send('DELETE', `/client-subscriptions/${clientSubscriptionId}`));
+    expectRefused(res);
+    expect(await clientRow()).toBeUndefined();
+    const retry = await send('DELETE', `/client-subscriptions/${clientSubscriptionId}`);
+    expect(retry.statusCode).toBe(404);
+  });
+
+  // With the default (false) the port returns the handler's response. Java runs the handler again
+  // on a request body it has already read: create, update and rotate answer 400 "Required request
+  // body is missing: ..." after committing, and delete answers 404 (README, deliberate differences).
+  it('with the default (false) the client gets the committed response', async () => {
+    t.audit.messages.length = 0;
+    t.audit.failAfter = 1;
+    try {
+      const res = await create();
+      expect(t.config.audit.blockOnFailure).toBe(false);
+      expect(res.statusCode).toBe(201);
+      expect(res.json<{ hmac: { secret: string } }>().hmac.secret).toBeDefined();
+    } finally {
+      t.audit.failAfter = Infinity;
+    }
+  });
+});
+
 // The dashboards count GlobalExceptionHandler lines by their text (support/dashboard-kql).
 describe('error log lines', () => {
   const { logger, lines } = capturingLogger();

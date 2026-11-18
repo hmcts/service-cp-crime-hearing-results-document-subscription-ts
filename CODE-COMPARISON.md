@@ -202,6 +202,18 @@ both Java images, and 10/10 events through the queues.
 A companion review (2026-11-18, at e785324) added five findings and two corrections. Java's
 behaviour was checked on this stack before anything changed:
 
+- **A committed write answered 403 (F01).** Kept as Java does it, at the service's decision, and
+  documented in the README's known issues. Java's `AuditFilter` sends REQUEST, runs the handler
+  into a `ContentCachingResponseWrapper`, sends RESPONSE and only then copies the body out; when
+  RESPONSE throws (`AuditSenderService` rethrows as `IllegalStateException`) with
+  `block-on-failure` it writes 403 `Audit failure` to the response instead. Run against
+  `hrds-java:original` and the TS image with an Artemis address limited to two messages
+  (`address-full-policy` FAIL, one filler message, so REQUEST is accepted and RESPONSE refused),
+  create, update, rotate and delete were all committed and answered 403 by both. With the default
+  (false), Java re-runs the handler on the consumed body (400 `Required request body is
+  missing: ...`, or 404 for a delete) and the port returns the committed response, as already
+  listed in the deliberate differences. Five tests in `subscriptions.test.ts` (one per write, and
+  the default).
 - **Concurrent creates (F02).** Two simultaneous creates for one client both pass the duplicate
   check; the second insert violates `client_pkey`. Java answered 201 + 500 in 30 of 30 runs (28
   times the duplicate key message, twice a foreign key violation on `client_events`), with the
