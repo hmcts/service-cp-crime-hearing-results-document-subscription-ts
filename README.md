@@ -192,7 +192,11 @@ On branch `fix/pooled-clients` in the Java repo:
   `HttpsURLConnection`. It now gives a trust-all `SSLContext` to the application's JDK `HttpClient`
   through a `ClientHttpRequestFactoryBuilderCustomizer`, without changing JVM-wide defaults.
 
-With these, all 387 Java tests pass (1 skipped) against the local stack, and PMD reports 6
+With these, the branch has 387 Java tests: 386 run and pass against the local stack and 1 is
+skipped (JUnit's total of 387 includes the skipped test; 386 is the number run). On the Linux
+machine used for the companion review, 385 of the 386 passed: `AppConfigRestTemplateTest.material_template_follows_a_get_redirect`,
+which the branch adds, timed out on its 500 ms read timeout every time (`HttpTimeoutException`).
+The original service at c8b083f has 383 (382 run, all passing, 1 skipped). PMD reports 6
 violations, none of them in lines the branch adds (the README previously recorded 7 on `main`). The branch's changes are
 kept as [`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch).
 

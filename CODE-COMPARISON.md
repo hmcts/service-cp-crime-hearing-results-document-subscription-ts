@@ -44,9 +44,9 @@ integration tests against the real Artemis and Service Bus emulator.
 
 ## Coverage
 
-| | Java (JaCoCo) | TypeScript (V8) |
+| | Java original, c8b083f (JaCoCo) | TypeScript (V8) |
 |---|---|---|
-| Tests | 383 (1 skipped) | 216 |
+| Tests | 383: 382 run, 1 skipped (the original service; the fix branch has 387) | 216 |
 | Line coverage | 92.1% (1,026/1,114) | 90.0% (1,202/1,336) |
 | Line coverage, excluding entry points¹ | 92.3% (1,025/1,111) | 95.7% (1,202/1,256) |
 | Branch coverage | 75.3% (165/219) | 85.9% (751/874) |
@@ -74,7 +74,8 @@ branches.
 
 ## Scenarios
 
-Tests by area. Java counts are executed tests from the JUnit reports; TS counts from Vitest.
+Tests by area. Java counts are the original service's (c8b083f) executed tests from the JUnit reports, so
+382 of its 383; TS counts from Vitest, at e785324.
 
 | Area | Java | TS |
 |---|---|---|
@@ -195,7 +196,7 @@ Java service (`hrds-java:original`) with the same input:
   as the Java fix now does, instead of the 30 s of the Material lookups.
 
 After these, the TS suite has 216 tests (all passing with the Artemis and Service Bus tests on); the
-Java fix branch has 387 (1 skipped). The TS line counts, coverage and test areas above were measured
+Java fix branch has 387 (386 run, 1 skipped; the original has 383). The TS line counts, coverage and test areas above were measured
 again after these changes; the Java figures are from `main`. The parity checks still match: all 52 responses and
 54 audit messages against both Java images (reported by the script as 53/53), and 10/10 events
 through the queues.
