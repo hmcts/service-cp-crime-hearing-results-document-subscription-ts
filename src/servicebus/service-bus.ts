@@ -19,6 +19,7 @@ import {
   type QueueSender,
   type WrappedMessage,
 } from './queues.js';
+import { messageOf } from '../errors.js';
 
 // ServiceBusClientService, ServiceBusProcessorService, ServiceBusAdminService, DeadLetterPurgeService
 // and QueueSizeLogger.
@@ -105,7 +106,7 @@ export class ServiceBus implements QueueSender {
         this.startProcessor(queueName, handler);
       }
     } catch (err) {
-      this.log.error({ err }, `Failed to initialise serviceBus. ${(err as Error).message}`);
+      this.log.error({ err }, `Failed to initialise serviceBus. ${messageOf(err)}`);
     }
   }
 
@@ -172,7 +173,7 @@ export class ServiceBus implements QueueSender {
         this.log.info(`ServiceBus has queues:${queues.join(',')}`);
         return;
       } catch (err) {
-        this.log.info(`ServiceBus is not available. Error:${(err as Error).message}`);
+        this.log.info(`ServiceBus is not available. Error:${messageOf(err)}`);
         if (Date.now() > deadline) throw err;
         await sleep(READY_POLL_MS);
       }
@@ -215,6 +216,7 @@ export class ServiceBus implements QueueSender {
     received: ServiceBusReceivedMessage,
     handler: MessageHandler,
   ): Promise<void> {
+    // Cast kept: the envelope is written by this service or the Java one (queues.ts); Java binds it unchecked too.
     const wrapped = JSON.parse(bodyText(received.body)) as WrappedMessage;
     this.log.info(`handleMessage processing ${queueName} with targetUrl:${wrapped.targetUrl}`);
     await requestContext.run({ 'X-Correlation-Id': wrapped.correlationId }, () =>
@@ -230,7 +232,7 @@ export class ServiceBus implements QueueSender {
           } else {
             this.log.error(
               { err },
-              `handleMessage ${queueName} failureCount:${failureCount} of ${this.config.maxTries} tries with exception: ${(err as Error).message}`,
+              `handleMessage ${queueName} failureCount:${failureCount} of ${this.config.maxTries} tries with exception: ${messageOf(err)}`,
             );
           }
           if (failureCount >= this.config.maxTries) this.log.error('handleMessage FAILED FINALLY');

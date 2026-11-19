@@ -39,3 +39,17 @@ export const illegalArgument = (message: string) =>
   new HttpError(400, message, 'invalid_request', 'IllegalArgumentException');
 // Bean Validation, an unreadable body or a path parameter that does not convert.
 export const badRequest = (message: string) => new HttpError(400, message);
+
+// A named property of a thrown value or SDK error object, which may be anything; undefined when the
+// value is not an object or has no such property.
+export function property(value: unknown, name: string): unknown {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const result: unknown = Reflect.get(value, name);
+  return result;
+}
+
+// The message of a thrown value, as `(err as Error).message` would read it.
+export function messageOf(err: unknown): string | undefined {
+  const message = property(err, 'message');
+  return typeof message === 'string' ? message : undefined;
+}

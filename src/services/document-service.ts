@@ -82,6 +82,7 @@ export class DocumentService {
     }
     const chunks: Buffer[] = [];
     let length = 0;
+    // Cast kept: Readable iterates as `any`; undici's body stream yields Buffers (no encoding is set).
     for await (const chunk of document.body as AsyncIterable<Buffer>) {
       length += chunk.length;
       if (this.tooLarge(length)) {

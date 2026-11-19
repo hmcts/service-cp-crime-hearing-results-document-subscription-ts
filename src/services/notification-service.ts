@@ -18,7 +18,11 @@ import { optional } from '../optional.js';
 // Queue message bodies are JSON with the Java service's field names and order, so the Java service
 // and this one can process each other's messages during a cut-over.
 
-export type EventNotificationPayload = components['schemas']['EventNotificationPayload'];
+// The spec marks prisonEmailAddress as required, but Java's NotificationMapper leaves it out when the
+// event has no email address, and so does the port.
+export type EventNotificationPayload = Omit<components['schemas']['EventNotificationPayload'], 'prisonEmailAddress'> & {
+  prisonEmailAddress?: string;
+};
 
 export interface EventNotificationPayloadWrapper {
   keyId: string;
@@ -61,6 +65,7 @@ export class NotificationService {
 
   async handleMessage(queueName: string, targetUrl: string | null, message: string): Promise<void> {
     if (queueName === NOTIFICATIONS_INBOUND_QUEUE) {
+      // Casts kept (here and below): a queue message was written by this service or the Java one from a validated payload, and Java binds it without re-validating, as here.
       const event = JSON.parse(message) as EventPayload;
       this.handlersLog.info(`handleMessageType ${queueName} eventId:${event.eventId}`);
       await this.processInboundEvent(event);
@@ -139,7 +144,7 @@ function toNotificationPayload(documentId: string, event: EventPayload): EventNo
     documentGeneratedTimestamp: event.timestamp,
     cases: event.defendant.cases.map((c) => ({ urn: c.urn })),
     ...optional('prisonEmailAddress', custody.emailAddress),
-  } as EventNotificationPayload;
+  };
 }
 
 // EventPayload as Jackson writes it: fields in model order, nulls omitted, payload defaulting to {}.

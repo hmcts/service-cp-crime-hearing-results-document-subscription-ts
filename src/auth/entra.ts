@@ -85,11 +85,9 @@ export class EntraTokenValidator {
     const claims = await this.verify(token);
     if (typeof claims.sub !== 'string' || claims.sub !== claims.oid) throw new TokenValidationError('DELEGATED_TOKEN');
     const roles = claims.roles ?? [];
-    if (!Array.isArray(roles) || roles.some((role) => typeof role !== 'string')) {
-      throw new TokenValidationError('INVALID_CLAIMS');
-    }
+    if (!isStringArray(roles)) throw new TokenValidationError('INVALID_CLAIMS');
     if (roles.length === 0) throw new TokenValidationError('MISSING_ROLE');
-    return { clientId: toClientId(claims), roles: roles as string[], verified: true };
+    return { clientId: toClientId(claims), roles, verified: true };
   }
 
   // Reads azp WITHOUT verifying the token, for AUTH_MODE OFF and OBSERVE only. Every claim here is
@@ -229,6 +227,7 @@ export class JwksCache {
         await response.body.dump();
         throw new Error(`JWKS fetch returned ${response.statusCode}`);
       }
+      // Cast kept: createLocalJWKSet checks the shape itself and throws on anything that is not a key set.
       this.keySet = createLocalJWKSet((await response.body.json()) as JSONWebKeySet);
       this.fetchedAt = this.now();
       this.expiresAt = this.fetchedAt + this.ttlMs;
@@ -244,4 +243,8 @@ export class JwksCache {
   close(): Promise<void> {
     return this.agent.close();
   }
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }

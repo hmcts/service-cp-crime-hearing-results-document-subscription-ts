@@ -25,7 +25,8 @@ declare module 'fastify' {
     audit?: AuditDetail | 'exclude';
   }
   interface FastifyRequest {
-    context: RequestContext;
+    // Null until the tracing hook, the first to read or write it, sets it (see contextOf()).
+    context: RequestContext | null;
     auditMetadataId?: string;
   }
 }
@@ -48,16 +49,17 @@ export interface AppDependencies {
 // filter order: body handling, TracingFilter, ClientIdResolutionFilter, then AuditFilter.
 export function buildApp(deps: AppDependencies): FastifyInstance {
   const { config, logger } = deps;
+  // pino's Logger is a FastifyBaseLogger; widened here so the instance has Fastify's default logger type.
+  const loggerInstance: FastifyBaseLogger = logger;
   const app = Fastify({
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-    loggerInstance: logger as FastifyBaseLogger,
+    loggerInstance,
     // The Java service had no access logs; keep log volume the same.
     logController: new LogController({ disableRequestLogging: true }),
     return503OnClosing: true,
     // Spring has no limit on a JSON body. Fastify's 1 MiB default is kept (see mapError).
   });
 
-  app.decorateRequest('context', null as unknown as RequestContext);
+  app.decorateRequest('context', null);
   registerBodyHandling(app);
   registerTracing(app, logger);
   registerAuth(app, { auth: config.auth, tokenValidator: deps.tokenValidator, metrics: deps.metrics, logger });

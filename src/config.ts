@@ -301,10 +301,11 @@ function boolean(name: string, value: string): boolean {
 
 function oneOf<T extends string>(name: string, value: string, allowed: readonly T[]): T {
   const upper = value.trim().toUpperCase();
-  if (!(allowed as readonly string[]).includes(upper)) {
+  const match = allowed.find((candidate) => candidate === upper);
+  if (match === undefined) {
     throw new Error(`Invalid ${name}: "${value}" (expected one of ${allowed.join(', ')})`);
   }
-  return upper as T;
+  return match;
 }
 
 // The value is not repeated in the error: a URL can carry credentials.

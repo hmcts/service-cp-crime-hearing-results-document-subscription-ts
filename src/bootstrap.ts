@@ -90,7 +90,8 @@ export function createService(parts: ServiceParts): Service {
         results.forEach((result, i) => {
           if (result.status === 'rejected') {
             failed.push(phase[i]!.name);
-            parts.log.error({ err: result.reason as unknown }, `Shutdown: ${phase[i]!.name} failed to close`);
+            const err: unknown = result.reason;
+            parts.log.error({ err }, `Shutdown: ${phase[i]!.name} failed to close`);
           }
         });
       }

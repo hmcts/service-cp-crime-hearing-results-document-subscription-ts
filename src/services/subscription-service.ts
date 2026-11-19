@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db/database.js';
-import { illegalArgument, notFound, statusError } from '../errors.js';
+import { illegalArgument, notFound, property, statusError } from '../errors.js';
 import type { components } from '../generated/api.js';
 import type { HmacManager, KeyPair } from '../hmac.js';
 import type { Logger } from '../logger.js';
@@ -242,8 +242,7 @@ export class SubscriptionService {
 
 // Postgres unique_violation (23505) on the named constraint.
 function isUniqueViolation(err: unknown, constraint: string): boolean {
-  const { code, constraint: name } = (err ?? {}) as { code?: unknown; constraint?: unknown };
-  return code === '23505' && name === constraint;
+  return property(err, 'code') === '23505' && property(err, 'constraint') === constraint;
 }
 
 // ClientSubscriptionMapper: event types sorted, hmac only when a key pair is passed (create).

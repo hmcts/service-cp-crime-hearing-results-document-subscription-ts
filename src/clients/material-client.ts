@@ -38,6 +38,7 @@ export class MaterialClient {
       [CJSCPPUID_HEADER]: this.cjscppuid,
       accept: 'application/vnd.material.query.material-metadata+json',
     });
+    // Cast kept: Material's response is bound as the Java MaterialClient binds it, without validation; a missing field fails where it is used, as in Java.
     return JSON.parse(response.body.toString('utf8')) as MaterialMetadata;
   }
 

@@ -1,6 +1,7 @@
 import { DefaultAzureCredential } from '@azure/identity';
 import { SecretClient } from '@azure/keyvault-secrets';
 import type { VaultConfig } from './config.js';
+import { property } from './errors.js';
 import type { Logger } from './logger.js';
 
 // SecretStoreServiceInterface and its Azure Key Vault and stub implementations.
@@ -37,7 +38,7 @@ export class KeyVaultSecretStore implements SecretStore {
     try {
       return (await this.client.getSecret(fullSecretName(name))).value;
     } catch (err) {
-      if ((err as { statusCode?: number }).statusCode === 404) return undefined;
+      if (property(err, 'statusCode') === 404) return undefined;
       throw err;
     }
   }

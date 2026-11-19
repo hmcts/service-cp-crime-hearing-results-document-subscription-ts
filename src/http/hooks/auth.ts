@@ -5,6 +5,7 @@ import type { AuthConfig } from '../../config.js';
 import { namedLogger, sanitize, type Logger } from '../../logger.js';
 import type { Metrics } from '../../metrics.js';
 import { header, pathOf } from '../request.js';
+import { contextOf } from './tracing.js';
 
 export interface AuthDependencies {
   auth: AuthConfig;
@@ -20,7 +21,7 @@ export function registerAuth(app: FastifyInstance, deps: AuthDependencies): void
     if (isExemptFromValidation(pathOf(request.url))) return;
     try {
       const caller = await resolveCaller(deps, header(request.headers.authorization), request.method, request.url);
-      request.context.clientId = caller.clientId;
+      contextOf(request).clientId = caller.clientId;
     } catch (err) {
       if (!(err instanceof TokenValidationError)) throw err;
       deps.metrics.authFailure.inc({ reason: err.reason });

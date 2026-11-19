@@ -46,7 +46,9 @@ type Json = Record<string, unknown>;
 export const NUMBER_SOURCES = Symbol('numberSources');
 
 function numberSource(json: Json, field: string): string | undefined {
-  return (json as { [NUMBER_SOURCES]?: Map<string, string> })[NUMBER_SOURCES]?.get(field);
+  const sources: unknown = Reflect.get(json, NUMBER_SOURCES);
+  const source: unknown = sources instanceof Map ? sources.get(field) : undefined;
+  return typeof source === 'string' ? source : undefined;
 }
 
 class FieldErrors {
@@ -100,9 +102,11 @@ export function parseRotateSecretRequest(body: unknown): RotateSecretRequest {
 export function parseEventPayload(body: unknown): EventPayload {
   const json = object(body, 'EventPayload');
   const errors = new FieldErrors();
-  const required = <T>(field: string, value: T | undefined): T => {
+  // Every required field is a string. A missing one is recorded, and errors.throwIfAny() below throws
+  // before the empty placeholder could be used.
+  const required = (field: string, value: string | undefined): string => {
     if (value === undefined) errors.add(field, NOT_NULL);
-    return value as T;
+    return value ?? '';
   };
 
   const eventType = required('eventType', optionalString(json.eventType, 'eventType'));
@@ -163,10 +167,14 @@ function notReadable(detail: string) {
 
 function object(value: unknown, type: string): Json {
   if (value === undefined || value === null) throw badRequest('Required request body is missing');
-  if (typeof value !== 'object' || Array.isArray(value)) {
+  if (!isJsonObject(value)) {
     throw notReadable(`Cannot construct instance of \`${type}\` from a non-object value`);
   }
-  return value as Json;
+  return value;
+}
+
+function isJsonObject(value: unknown): value is Json {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function optionalObject(value: unknown, type: string): Json | undefined {
@@ -177,7 +185,8 @@ function optionalObject(value: unknown, type: string): Json | undefined {
 function optionalArray(value: unknown, field: string): unknown[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) throw notReadable(`Cannot deserialize value of type \`java.util.List\` for "${field}"`);
-  return value as unknown[];
+  const list: unknown[] = value;
+  return list;
 }
 
 // Jackson coerces JSON scalars to String; objects and arrays are rejected.

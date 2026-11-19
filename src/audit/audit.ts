@@ -6,6 +6,7 @@ import type { AuditConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import { instantString } from '../time.js';
 import { javaUuid } from '../uuid.js';
+import { property } from '../errors.js';
 
 // Port of the HMCTS cp-audit-springboot-annotations library (AuditFilter, AuditPayloadGenerationService,
 // AuditSenderService): every audited request produces a REQUEST and a RESPONSE message on the
@@ -240,8 +241,11 @@ export class ArtemisAuditSender implements AuditSender {
 
 // rhea's link and connection errors are AMQP error conditions, not Error objects.
 function amqpError(error: unknown): string {
-  const { condition, description } = (error ?? {}) as { condition?: string; description?: string };
-  return condition ? `${condition}: ${description ?? ''}` : 'unknown';
+  const condition = property(error, 'condition');
+  const description = property(error, 'description');
+  // rhea sets both as strings.
+  if (typeof condition !== 'string' || condition === '') return 'unknown';
+  return `${condition}: ${typeof description === 'string' ? description : ''}`;
 }
 
 function uuidOrNull(value: string | undefined): string | null {

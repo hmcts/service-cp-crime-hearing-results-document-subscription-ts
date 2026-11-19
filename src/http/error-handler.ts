@@ -1,7 +1,7 @@
 import { STATUS_CODES } from 'node:http';
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { HttpStatusError } from '../clients/http.js';
-import { HttpError, type ErrorCode } from '../errors.js';
+import { HttpError, property, type ErrorCode } from '../errors.js';
 import { namedLogger, sanitize, type Logger } from '../logger.js';
 import { header, pathOf } from './request.js';
 
@@ -48,8 +48,8 @@ export function mapError(
       log: `HttpClientErrorException ${error.message}`,
     };
   }
-  const fastifyError = error as FastifyError;
-  switch (fastifyError.code) {
+  const code = property(error, 'code');
+  switch (code) {
     case 'FST_ERR_CTP_INVALID_MEDIA_TYPE': {
       const message = `Content-Type '${mediaType}' is not supported`;
       return {
@@ -62,12 +62,12 @@ export function mapError(
     case 'FST_ERR_CTP_EMPTY_JSON_BODY':
       return invalid(400, 'Required request body is missing');
     case 'FST_ERR_CTP_INVALID_JSON_BODY':
-      return invalid(400, `JSON parse error: ${fastifyError.message}`);
+      return invalid(400, `JSON parse error: ${error.message}`);
     // Spring has no limit on a JSON body; Fastify's 1 MiB is kept, as a 413 rather than a 500.
     case 'FST_ERR_CTP_BODY_TOO_LARGE':
       return invalid(413, 'Request body is too large');
   }
-  if (error instanceof SyntaxError && fastifyError.statusCode === 400) {
+  if (error instanceof SyntaxError && property(error, 'statusCode') === 400) {
     return invalid(400, `JSON parse error: ${error.message}`);
   }
   return { status: 500, code: 'internal_error', message: error.message, log: `Exception ${error.message}` };

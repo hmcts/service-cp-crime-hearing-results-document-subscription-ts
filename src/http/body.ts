@@ -10,8 +10,10 @@ export function registerBodyHandling(app: FastifyInstance): void {
   const parseJson = app.getDefaultJsonParser('error', 'error');
   app.removeContentTypeParser('application/json');
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
-    void parseJson(request, body as string, (err, value) => {
-      if (!err) recordNumberSources(body as string, value);
+    // parseAs: 'string' always passes a string; the Buffer case only satisfies the type.
+    const text = typeof body === 'string' ? body : body.toString('utf8');
+    void parseJson(request, text, (err, value) => {
+      if (!err) recordNumberSources(text, value);
       done(err, value);
     });
   });
@@ -34,8 +36,7 @@ function recordNumberSources(body: string, value: unknown): void {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
   if (!Object.values(value).some((field) => typeof field === 'number')) return;
   const sources = new Map<object, Map<string, string>>();
-  type Reviver = (this: object, key: string, field: unknown, context?: { source?: string }) => unknown;
-  const reviver: Reviver = function (key, field, context) {
+  const reviver: SourceReviver = function (key, field, context) {
     if (typeof field === 'number' && context?.source !== undefined) {
       let fields = sources.get(this);
       if (!fields) sources.set(this, (fields = new Map<string, string>()));
@@ -43,7 +44,17 @@ function recordNumberSources(body: string, value: unknown): void {
     }
     return field;
   };
-  const root = (JSON.parse as (text: string, reviver: Reviver) => object)(body, reviver);
+  const root = parseWithSource(body, reviver);
+  if (typeof root !== 'object' || root === null) return;
   const fields = sources.get(root);
   if (fields) Object.defineProperty(value, NUMBER_SOURCES, { value: fields });
+}
+
+// JSON.parse's reviver with the third argument Node 22 passes (the JSON.parse source text access
+// proposal), which TypeScript's lib does not declare yet. A reviver with an extra optional parameter
+// is assignable to the lib's two-parameter one, so no cast is needed.
+type SourceReviver = (this: object, key: string, field: unknown, context?: { source?: string }) => unknown;
+
+function parseWithSource(text: string, reviver: SourceReviver): unknown {
+  return JSON.parse(text, reviver);
 }

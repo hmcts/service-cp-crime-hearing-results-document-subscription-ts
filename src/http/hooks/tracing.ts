@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { CORRELATION_ID_HEADER, requestContext, type RequestContext } from '../../context.js';
 import type { Logger } from '../../logger.js';
 import { header, pathOf } from '../request.js';
@@ -22,4 +22,11 @@ export function registerTracing(app: FastifyInstance, logger: Logger): void {
     }
     requestContext.run(context, done);
   });
+}
+
+// The request's context. The tracing hook sets it for every request before any other hook reads it,
+// so a missing one is a programming error.
+export function contextOf(request: FastifyRequest): RequestContext {
+  if (request.context === null) throw new Error('Request context read before the tracing hook ran');
+  return request.context;
 }

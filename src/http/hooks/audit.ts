@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { buildAuditMessage, type AuditDetail, type AuditSender } from '../../audit/audit.js';
 import type { AuditConfig } from '../../config.js';
-import { CORRELATION_ID_HEADER, type RequestContext } from '../../context.js';
+import { CORRELATION_ID_HEADER } from '../../context.js';
 import { namedLogger, sanitize, type Logger } from '../../logger.js';
 import { javaUuid } from '../../uuid.js';
 import { header, pathOf } from '../request.js';
+import { contextOf } from './tracing.js';
 
 // AuditFilter: a REQUEST message before the handler runs and a RESPONSE message before the
 // response is written.
@@ -21,7 +22,7 @@ export function registerAudit(app: FastifyInstance, audit: AuditSender, config: 
       return reply.status(403).type('text/plain').send(reason);
     };
     if (detail === undefined) return block('No @AuditDetail annotation on handler');
-    const correlationHeader = request.context[CORRELATION_ID_HEADER];
+    const correlationHeader = contextOf(request)[CORRELATION_ID_HEADER];
     if (!correlationHeader?.trim()) return block('Failed to find correlationId in header or MDC');
     // The library logs and sends UUID.fromString(header).toString().
     const correlationId = javaUuid(correlationHeader);
@@ -43,11 +44,11 @@ export function registerAudit(app: FastifyInstance, audit: AuditSender, config: 
     if (!request.auditMetadataId || detail === undefined || detail === 'exclude') return payload;
     try {
       logger.info(
-        `Sending audit RESPONSE payload for correlationId:${javaUuid(request.context[CORRELATION_ID_HEADER]!)}`,
+        `Sending audit RESPONSE payload for correlationId:${javaUuid(contextOf(request)[CORRELATION_ID_HEADER]!)}`,
       );
       await audit.send(auditMessage(request, detail, 'RESPONSE', reply.statusCode));
     } catch (err) {
-      auditLog.error({ err }, `Audit failed for ${javaUuid(request.context[CORRELATION_ID_HEADER]!)}`);
+      auditLog.error({ err }, `Audit failed for ${javaUuid(contextOf(request)[CORRELATION_ID_HEADER]!)}`);
       // The Java library re-runs the whole request at this point (see README, known issues).
       if (config.blockOnFailure) {
         reply.status(403).type('text/plain');
@@ -59,20 +60,20 @@ export function registerAudit(app: FastifyInstance, audit: AuditSender, config: 
 }
 
 function auditMessage(
-  request: { auditMetadataId?: string; context: RequestContext; headers: Record<string, unknown>; params: unknown },
+  request: FastifyRequest,
   detail: AuditDetail,
   eventType: 'REQUEST' | 'RESPONSE',
   responseStatus: number | null,
 ) {
-  const userId = header(request.headers.cjscppuid as string | string[] | undefined);
+  const userId = header(request.headers.cjscppuid);
   return buildAuditMessage(
     detail,
     {
       // The library's UUID.fromString(...).toString().
-      correlationId: javaUuid(request.context[CORRELATION_ID_HEADER]!)!,
+      correlationId: javaUuid(contextOf(request)[CORRELATION_ID_HEADER]!)!,
       userId: userId?.trim() ? userId : undefined,
-      clientId: request.context.clientId,
-      pathParams: (request.params ?? {}) as Record<string, string>,
+      clientId: contextOf(request).clientId,
+      pathParams: stringFields(request.params),
     },
     request.auditMetadataId!,
     eventType,
@@ -84,4 +85,12 @@ function auditMessage(
 function hasSupportedBody(method: string, contentType: string | undefined): boolean {
   if (method !== 'POST' && method !== 'PUT') return true;
   return contentType === undefined || /^application\/json\b/i.test(contentType);
+}
+
+// The route's path parameters. Fastify parses every one as a string; anything else is skipped.
+function stringFields(params: unknown): Record<string, string> {
+  if (typeof params !== 'object' || params === null) return {};
+  return Object.fromEntries(
+    Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+  );
 }
