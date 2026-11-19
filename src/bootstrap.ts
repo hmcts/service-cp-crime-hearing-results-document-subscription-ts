@@ -50,7 +50,8 @@ export interface Service {
   start(): Promise<void>;
   // Stops the jobs and the HTTP server, letting in-flight requests finish.
   stop(): Promise<void>;
-  // Closes every resource, whatever happens to the others; returns the names of those that failed.
+  // Closes every resource, whatever happens to the others. Logs each one that fails to close and
+  // returns their names.
   close(): Promise<string[]>;
 }
 
@@ -75,7 +76,10 @@ export function createService(parts: ServiceParts): Service {
       for (const phase of parts.cleanups) {
         const results = await Promise.allSettled(phase.map((cleanup) => cleanup.close()));
         results.forEach((result, i) => {
-          if (result.status === 'rejected') failed.push(phase[i]!.name);
+          if (result.status === 'rejected') {
+            failed.push(phase[i]!.name);
+            parts.log.error({ err: result.reason as unknown }, `Shutdown: ${phase[i]!.name} failed to close`);
+          }
         });
       }
       return failed;

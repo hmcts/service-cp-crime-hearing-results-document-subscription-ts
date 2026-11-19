@@ -26,13 +26,15 @@ export async function runService(service: Service, options: RunOptions): Promise
   const exit = async (code: number) => {
     if (exiting) return;
     exiting = true;
-    await service.close();
+    const failed = await service.close();
+    if (failed.length > 0) log.error(`Shutdown: ${failed.length} cleanup(s) failed: ${failed.join(', ')}`);
     try {
       flush();
     } catch {
       // Nothing buffered yet, or stdout already closed.
     }
-    proc.exit(code);
+    // A clean stop whose cleanup failed still exits non-zero, so the failure is visible to the platform.
+    proc.exit(failed.length > 0 && code === 0 ? 1 : code);
   };
 
   // Graceful shutdown: stop accepting connections and let in-flight requests finish.
