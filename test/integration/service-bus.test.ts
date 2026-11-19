@@ -1,11 +1,11 @@
 import { ServiceBusAdministrationClient, ServiceBusClient, type ServiceBusReceivedMessage } from '@azure/service-bus';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HttpStatusError } from '../src/clients/http.js';
-import { currentCorrelationId, requestContext } from '../src/context.js';
-import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, QUEUE_NAMES } from '../src/servicebus/queues.js';
-import { ServiceBus } from '../src/servicebus/service-bus.js';
-import { canRun } from './helpers/integration.js';
-import { capturingLogger } from './helpers/logging.js';
+import { HttpStatusError } from '../../src/clients/http.js';
+import { currentCorrelationId, requestContext } from '../../src/context.js';
+import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, QUEUE_NAMES } from '../../src/servicebus/queues.js';
+import { ServiceBus } from '../../src/servicebus/service-bus.js';
+import { canRun } from '../helpers/integration.js';
+import { capturingLogger } from '../helpers/logging.js';
 
 // Runs against the Service Bus emulator (stack/up.sh) when TEST_SERVICE_BUS is set. It uses the
 // service's own queues, so no service may be running against the emulator at the same time. The

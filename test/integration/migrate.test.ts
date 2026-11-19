@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { compareVersions, flywayChecksum, loadMigrations, migrate } from '../src/db/migrate.js';
-import { createBareDatabase, createTestDatabase, type TestDatabase } from './helpers/db.js';
-import { silentLogger } from './helpers/logging.js';
+import { compareVersions, flywayChecksum, loadMigrations, migrate } from '../../src/db/migrate.js';
+import { createBareDatabase, createTestDatabase, type TestDatabase } from '../helpers/db.js';
+import { silentLogger } from '../helpers/logging.js';
 
 // flyway_schema_history.checksum as written by the Java service's Flyway for each script.
 const FLYWAY_CHECKSUMS: Record<string, number> = {

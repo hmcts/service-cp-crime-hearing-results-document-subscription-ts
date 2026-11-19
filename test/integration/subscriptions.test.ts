@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { buildAuditMessage } from '../src/audit/audit.js';
-import { createTestDatabase, type TestDatabase } from './helpers/db.js';
-import { buildTestApp, type TestApp } from './helpers/test-app.js';
-import { capturingLogger } from './helpers/logging.js';
-import { unverifiedToken } from './helpers/tokens.js';
+import type { buildAuditMessage } from '../../src/audit/audit.js';
+import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
+import { buildTestApp, type TestApp } from '../helpers/test-app.js';
+import { capturingLogger } from '../helpers/logging.js';
+import { unverifiedToken } from '../helpers/tokens.js';
 
 const CLIENT_A = '11111111-1111-1111-1111-111111111111';
 const CLIENT_B = '22222222-2222-2222-2222-222222222222';

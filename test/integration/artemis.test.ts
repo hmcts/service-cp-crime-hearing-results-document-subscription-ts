@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import rhea, { type EventContext } from 'rhea';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ArtemisAuditSender, buildAuditMessage, checkBrokerConnectivity } from '../src/audit/audit.js';
-import { canRun } from './helpers/integration.js';
-import { silentLogger } from './helpers/logging.js';
+import { ArtemisAuditSender, buildAuditMessage, checkBrokerConnectivity } from '../../src/audit/audit.js';
+import { canRun } from '../helpers/integration.js';
+import { silentLogger } from '../helpers/logging.js';
 
 // Runs against a real Artemis with TLS on 61616 (stack/up.sh) when TEST_ARTEMIS_HOST is set.
 const HOST = process.env.TEST_ARTEMIS_HOST;
-const tls = () => ({ ca: readFileSync(new URL('../stack/certs/ca.pem', import.meta.url)) });
+const tls = () => ({ ca: readFileSync(new URL('../../stack/certs/ca.pem', import.meta.url)) });
 
 describe.skipIf(!canRun('artemis', Boolean(HOST)))('audit to Artemis', () => {
   const received: { CPPNAME: unknown; durable: unknown; body: string }[] = [];

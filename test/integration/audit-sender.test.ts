@@ -2,13 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import rhea, { type EventContext } from 'rhea';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ArtemisAuditSender, checkBrokerConnectivity } from '../src/audit/audit.js';
-import { canRun } from './helpers/integration.js';
-import { capturingLogger } from './helpers/logging.js';
+import { ArtemisAuditSender, checkBrokerConnectivity } from '../../src/audit/audit.js';
+import { canRun } from '../helpers/integration.js';
+import { capturingLogger } from '../helpers/logging.js';
 
 // A broker that closes the link or the connection with an error must not take the service down:
 // the Java JMS sender logs and carries on. Uses the stack's certificates (stack/certs.sh).
-const CERTS = new URL('../stack/certs/', import.meta.url);
+const CERTS = new URL('../../stack/certs/', import.meta.url);
 const HAVE_CERTS = existsSync(new URL('broker.pem', CERTS));
 
 async function until(condition: () => boolean, timeoutMs = 10_000): Promise<void> {

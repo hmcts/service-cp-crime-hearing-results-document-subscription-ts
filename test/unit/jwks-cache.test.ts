@@ -1,8 +1,8 @@
 import { exportJWK, generateKeyPair } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { JwksCache } from '../src/auth/entra.js';
-import { silentLogger } from './helpers/logging.js';
-import { startStubServer, type StubResponse, type StubServer } from './helpers/stub-server.js';
+import { JwksCache } from '../../src/auth/entra.js';
+import { silentLogger } from '../helpers/logging.js';
+import { startStubServer, type StubResponse, type StubServer } from '../helpers/stub-server.js';
 
 // The Nimbus JWKSource behaviour the Java service configures: cache for the TTL, at most one fetch
 // every 30 s, and the last good keys kept through a failed refresh.

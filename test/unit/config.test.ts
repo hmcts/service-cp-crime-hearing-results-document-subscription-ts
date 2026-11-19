@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jdbcToPostgresUrl, loadConfig, parseDurations } from '../src/config.js';
+import { jdbcToPostgresUrl, loadConfig, parseDurations } from '../../src/config.js';
 
 describe('loadConfig', () => {
   // The default AUTH_MODE is OBSERVE, which needs a tenant and audience: as in the Java service,

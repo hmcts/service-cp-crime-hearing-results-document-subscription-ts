@@ -1,8 +1,11 @@
 import { Writable } from 'node:stream';
 import { createLogger, type Logger } from '../../src/logger.js';
 
+// One silent logger shared by every test that does not look at the logs.
+const SILENT = createLogger('silent');
+
 export function silentLogger(): Logger {
-  return createLogger('silent');
+  return SILENT;
 }
 
 // A logger whose JSON lines are kept for assertions.

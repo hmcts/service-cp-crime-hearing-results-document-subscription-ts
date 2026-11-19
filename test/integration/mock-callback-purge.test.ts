@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { sign } from '../src/hmac.js';
-import { createTestDatabase, type TestDatabase } from './helpers/db.js';
-import { buildTestApp, type TestApp } from './helpers/test-app.js';
-import { silentLogger } from './helpers/logging.js';
-import { DocumentService } from '../src/services/document-service.js';
-import { MaterialClient } from '../src/clients/material-client.js';
-import { HttpClient } from '../src/clients/http.js';
+import { sign } from '../../src/hmac.js';
+import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
+import { buildTestApp, type TestApp } from '../helpers/test-app.js';
+import { silentLogger } from '../helpers/logging.js';
+import { DocumentService } from '../../src/services/document-service.js';
+import { MaterialClient } from '../../src/clients/material-client.js';
+import { HttpClient } from '../../src/clients/http.js';
 
 let database: TestDatabase;
 let t: TestApp;

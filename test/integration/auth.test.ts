@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestDatabase, type TestDatabase } from './helpers/db.js';
-import { buildTestApp, type TestApp } from './helpers/test-app.js';
-import { AUDIENCE, createTokenFactory, TENANT_ID, unverifiedToken, type TokenFactory } from './helpers/tokens.js';
+import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
+import { buildTestApp, type TestApp } from '../helpers/test-app.js';
+import { AUDIENCE, createTokenFactory, TENANT_ID, unverifiedToken, type TokenFactory } from '../helpers/tokens.js';
 
 let database: TestDatabase;
 let tokens: TokenFactory;

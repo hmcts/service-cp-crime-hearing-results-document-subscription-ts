@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildAuditMessage } from '../src/audit/audit.js';
-import { isExemptFromValidation } from '../src/auth/policy.js';
-import { HttpClient, HttpStatusError } from '../src/clients/http.js';
-import { MaterialClient } from '../src/clients/material-client.js';
-import { isValidEmail } from '../src/email.js';
-import { isValidSignature, sign } from '../src/hmac.js';
-import { fullSecretName } from '../src/secret-store.js';
-import { processWithRetry, retryDelayMs, type WrappedMessage } from '../src/servicebus/queues.js';
-import { instantFromJson, InstantParseError, instantString, timestampToInstant } from '../src/time.js';
-import { parseJavaUuid } from '../src/uuid.js';
-import { silentLogger } from './helpers/logging.js';
-import { startStubServer } from './helpers/stub-server.js';
+import { buildAuditMessage } from '../../src/audit/audit.js';
+import { isExemptFromValidation } from '../../src/auth/policy.js';
+import { HttpClient, HttpStatusError } from '../../src/clients/http.js';
+import { MaterialClient } from '../../src/clients/material-client.js';
+import { isValidEmail } from '../../src/email.js';
+import { isValidSignature, sign } from '../../src/hmac.js';
+import { fullSecretName } from '../../src/secret-store.js';
+import { processWithRetry, retryDelayMs, type WrappedMessage } from '../../src/servicebus/queues.js';
+import { instantFromJson, InstantParseError, instantString, timestampToInstant } from '../../src/time.js';
+import { parseJavaUuid } from '../../src/uuid.js';
+import { silentLogger } from '../helpers/logging.js';
+import { startStubServer } from '../helpers/stub-server.js';
 
 // Expected values are what the Java service's Jackson 3 InstantDeserializer and Jackson 2 writer
 // produce for the same JSON value (checked against the jars in the Java image, 8,206 values in all).

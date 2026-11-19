@@ -3,12 +3,12 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { request } from 'undici';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sign } from '../src/hmac.js';
-import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE } from '../src/servicebus/queues.js';
-import { createTestDatabase, type TestDatabase } from './helpers/db.js';
-import { startStubServer, type StubServer } from './helpers/stub-server.js';
-import { buildTestApp, type TestApp } from './helpers/test-app.js';
-import { unverifiedToken } from './helpers/tokens.js';
+import { sign } from '../../src/hmac.js';
+import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE } from '../../src/servicebus/queues.js';
+import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
+import { startStubServer, type StubServer } from '../helpers/stub-server.js';
+import { buildTestApp, type TestApp } from '../helpers/test-app.js';
+import { unverifiedToken } from '../helpers/tokens.js';
 
 const CLIENT_A = '11111111-1111-1111-1111-111111111111';
 const CLIENT_B = '22222222-2222-2222-2222-222222222222';
