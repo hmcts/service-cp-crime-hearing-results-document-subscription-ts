@@ -1,26 +1,12 @@
-import { EventEmitter } from 'node:events';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createService, type Cleanup, type ServiceParts } from '../../src/bootstrap.js';
 import { runService } from '../../src/signals.js';
 import { capturingLogger } from '../helpers/logging.js';
+import { FakeProcess } from '../helpers/process.js';
 
 // The start-up and shutdown of src/server.ts, through createService() and runService() with a
 // stand-in process: the order of the start-up steps, graceful shutdown, and the exit code.
-
-class FakeProcess extends EventEmitter {
-  readonly exited: Promise<number>;
-  private resolveExit!: (code: number) => void;
-
-  constructor() {
-    super();
-    this.exited = new Promise((resolve) => (this.resolveExit = resolve));
-  }
-
-  exit(code: number): void {
-    this.resolveExit(code);
-  }
-}
 
 interface Harness {
   steps: string[];
