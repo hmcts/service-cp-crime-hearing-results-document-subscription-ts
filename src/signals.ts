@@ -1,0 +1,66 @@
+import type { Service } from './bootstrap.js';
+import type { Logger } from './logger.js';
+
+// The process side of running the service: graceful shutdown on SIGTERM and SIGINT, a logged exit
+// on an uncaught error, and the exit code.
+
+export interface ServiceProcess {
+  once(event: 'SIGTERM' | 'SIGINT', listener: () => void): unknown;
+  on(event: 'uncaughtException' | 'unhandledRejection', listener: (err: unknown) => void): unknown;
+  exit(code: number): void;
+}
+
+export interface RunOptions {
+  log: Logger;
+  // Writes out buffered log lines before the process exits.
+  flush: () => void;
+  process?: ServiceProcess;
+}
+
+// Installs the handlers, then starts the service. Resolves once start-up has finished or failed.
+export async function runService(service: Service, options: RunOptions): Promise<void> {
+  const { log, flush } = options;
+  const proc = options.process ?? process;
+
+  let exiting = false;
+  const exit = async (code: number) => {
+    if (exiting) return;
+    exiting = true;
+    await service.close();
+    try {
+      flush();
+    } catch {
+      // Nothing buffered yet, or stdout already closed.
+    }
+    proc.exit(code);
+  };
+
+  // Graceful shutdown: stop accepting connections and let in-flight requests finish.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    proc.once(signal, () => {
+      log.info(`Received ${signal}, shutting down`);
+      service.stop().then(
+        () => void exit(0),
+        (err: unknown) => {
+          log.error({ err }, 'Error during shutdown');
+          void exit(1);
+        },
+      );
+    });
+  }
+
+  // Logs are buffered, so record the error and flush before the process dies.
+  for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
+    proc.on(event, (err: unknown) => {
+      log.fatal({ err }, event);
+      void exit(1);
+    });
+  }
+
+  try {
+    await service.start();
+  } catch (err) {
+    log.fatal({ err }, 'Failed to start');
+    await exit(1);
+  }
+}
