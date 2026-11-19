@@ -7,6 +7,7 @@ import type { Logger } from '../logger.js';
 import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, type QueueSender } from '../servicebus/queues.js';
 import type { EventPayload } from '../validation.js';
 import type { DocumentService } from './document-service.js';
+import { optional } from '../optional.js';
 
 // NotificationManager, NotificationService and CallbackDeliveryService: the two queue stages.
 //
@@ -116,7 +117,7 @@ function toNotificationPayload(documentId: string, event: EventPayload): EventNo
     documentId,
     documentGeneratedTimestamp: event.timestamp,
     cases: event.defendant.cases.map((c) => ({ urn: c.urn })),
-    ...(custody.emailAddress !== undefined && { prisonEmailAddress: custody.emailAddress }),
+    ...optional('prisonEmailAddress', custody.emailAddress),
   } as EventNotificationPayload;
 }
 
@@ -132,8 +133,8 @@ function eventPayloadJson(event: EventPayload): EventPayload {
     defendant: {
       masterDefendantId,
       name,
-      ...(dateOfBirth !== undefined && { dateOfBirth }),
-      ...(custodyEstablishmentDetails !== undefined && { custodyEstablishmentDetails }),
+      ...optional('dateOfBirth', dateOfBirth),
+      ...optional('custodyEstablishmentDetails', custodyEstablishmentDetails),
       cases,
     },
     payload: event.payload ?? {},

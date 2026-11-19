@@ -6,6 +6,7 @@ import type { HmacManager, KeyPair } from '../hmac.js';
 import type { Logger } from '../logger.js';
 import { instantString, timestampToInstant } from '../time.js';
 import type { ClientSubscriptionRequest, RotateSecretRequest } from '../validation.js';
+import { optional } from '../optional.js';
 
 // SubscriptionService and SubscriptionValidationService. A subscription is one row in client (one per
 // calling client), its event types in client_events and its HMAC key id in client_hmac.
@@ -239,7 +240,7 @@ function toDto(
     clientSubscriptionId: client.subscription_id,
     createdAt: instants.createdAt,
     eventTypes: [...eventTypes].sort(),
-    ...(keyPair && { hmac: { keyId: keyPair.keyId, secret: keyPair.secret.toString('base64') } }),
+    ...optional('hmac', keyPair && { keyId: keyPair.keyId, secret: keyPair.secret.toString('base64') }),
     notificationEndpoint: { callbackUrl: client.callback_url },
     updatedAt: instants.updatedAt,
   };

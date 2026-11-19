@@ -1,6 +1,7 @@
 import { isValidEmail } from './email.js';
 import { badRequest } from './errors.js';
 import { instantFromJson, InstantParseError } from './time.js';
+import { optional } from './optional.js';
 
 // Request body checks equivalent to the Java service's Jackson binding plus Bean Validation on the
 // generated OpenAPI models, with GlobalExceptionHandler's messages. Two kinds of failure, as in
@@ -138,14 +139,22 @@ export function parseEventPayload(body: unknown): EventPayload {
         optionalUuid(defendantJson.masterDefendantId, 'masterDefendantId'),
       ),
       name: required('defendant.name', optionalString(defendantJson.name, 'name')),
-      ...(dateOfBirth !== undefined && { dateOfBirth }),
-      ...(custodyJson && { custodyEstablishmentDetails: emailAddress === undefined ? {} : { emailAddress } }),
+      ...optional('dateOfBirth', dateOfBirth),
+      ...optional('custodyEstablishmentDetails', custodyJson && (emailAddress === undefined ? {} : { emailAddress })),
       cases,
     };
   }
 
   errors.throwIfAny();
-  return { eventType, eventId, hearingId, materialId, timestamp, defendant: defendant!, ...(payload && { payload }) };
+  return {
+    eventType,
+    eventId,
+    hearingId,
+    materialId,
+    timestamp,
+    defendant: defendant!,
+    ...optional('payload', payload),
+  };
 }
 
 function notReadable(detail: string) {
