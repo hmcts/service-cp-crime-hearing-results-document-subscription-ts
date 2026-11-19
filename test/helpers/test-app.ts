@@ -7,7 +7,7 @@ import { HttpClient } from '../../src/clients/http.js';
 import { MaterialClient } from '../../src/clients/material-client.js';
 import { HmacManager } from '../../src/hmac.js';
 import { loadConfig, type Config } from '../../src/config.js';
-import type { Logger } from '../../src/logger.js';
+import { namedLogger, type Logger } from '../../src/logger.js';
 import { Metrics } from '../../src/metrics.js';
 import { StubSecretStore } from '../../src/secret-store.js';
 import { queueCorrelationId, type QueueSender } from '../../src/servicebus/queues.js';
@@ -91,21 +91,28 @@ export async function buildTestApp(database: TestDatabase, options: TestAppOptio
     ...(options.jwksUri && { AUTH_JWKS_URI: options.jwksUri }),
     ...options.env,
   });
-  const http = new HttpClient(logger, 2_000);
-  const material = new MaterialClient(http, config.material.url, config.material.cjscppuid, logger);
-  const secrets = new StubSecretStore(logger);
+  // The logger names src/bootstrap.ts gives each component, so that tests can match on logger_name.
+  const named = (name: string) => namedLogger(logger, name);
+  const http = new HttpClient(named('OutboundTracingInterceptor'), 2_000);
+  const material = new MaterialClient(http, config.material.url, config.material.cjscppuid, named('MaterialClient'));
+  const secrets = new StubSecretStore(named('SecretStoreService'));
   const queue = new RecordingQueue();
   const audit = new RecordingAudit();
   const metrics = new Metrics(false);
-  const documents = new DocumentService(database.db, material, logger, config.material.documentMaxBytes);
+  const documents = new DocumentService(
+    database.db,
+    material,
+    named('DocumentService'),
+    config.material.documentMaxBytes,
+  );
   const hmac = new HmacManager(secrets);
-  const subscriptions = new SubscriptionService(database.db, hmac, logger);
+  const subscriptions = new SubscriptionService(database.db, hmac, named('SubscriptionService'));
   const notifications = new NotificationService(
     database.db,
     material,
     documents,
     hmac,
-    new CallbackClient(http, logger),
+    new CallbackClient(http, named('CallbackClient')),
     queue,
     logger,
   );
@@ -113,12 +120,15 @@ export async function buildTestApp(database: TestDatabase, options: TestAppOptio
     config,
     logger,
     metrics,
-    tokenValidator: new EntraTokenValidator(config.auth, new JwksCache(config.auth.jwksUri, 600_000, logger)),
+    tokenValidator: new EntraTokenValidator(
+      config.auth,
+      new JwksCache(config.auth.jwksUri, 600_000, named('JwksCache')),
+    ),
     audit: options.audit === false || !config.audit.enabled ? undefined : audit,
     health: async () => (await database.pool.query('SELECT 1'), true),
     secrets,
     subscriptions,
-    eventTypes: new EventTypeService(database.db, logger),
+    eventTypes: new EventTypeService(database.db, named('EventTypeService')),
     documents,
     notifications,
   });

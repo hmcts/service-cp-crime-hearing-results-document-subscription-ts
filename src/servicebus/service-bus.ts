@@ -47,10 +47,15 @@ export class ServiceBus implements QueueSender {
     private readonly config: ServiceBusConfig,
     managedIdentityClientId: string,
     private readonly log: Logger,
+    // For tests: clients to use instead of ones built from the configuration.
+    clients?: { client: ServiceBusClient; admin: ServiceBusAdministrationClient },
   ) {
     // As in the Java service: an https URL means Azure with a managed identity (and the same
     // namespace for administration); anything else is an emulator connection string.
-    if (config.connectionString.includes('https')) {
+    if (clients) {
+      this.client = clients.client;
+      this.admin = clients.admin;
+    } else if (config.connectionString.includes('https')) {
       const namespace = new URL(config.connectionString).host;
       const credential = new DefaultAzureCredential({ managedIdentityClientId });
       this.client = new ServiceBusClient(namespace, credential);
