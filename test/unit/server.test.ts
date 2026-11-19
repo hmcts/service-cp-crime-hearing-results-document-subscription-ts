@@ -87,6 +87,44 @@ describe('start-up', () => {
 });
 
 describe('shutdown', () => {
+  it('on SIGTERM stops the jobs, lets an in-flight request finish, closes everything and exits 0', async () => {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let started!: () => void;
+    const requestStarted = new Promise<void>((resolve) => (started = resolve));
+    const app = Fastify();
+    app.get('/slow', async () => {
+      started();
+      await released;
+      return { ok: true };
+    });
+    const h = harness({ listen: () => app.listen({ port: 0, host: '127.0.0.1' }) }, app);
+    await h.run();
+    const { port } = app.server.address() as { port: number };
+
+    const response = fetch(`http://127.0.0.1:${port}/slow`);
+    await requestStarted;
+    h.proc.emit('SIGTERM');
+    // The server is closing but waits for the request.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(h.steps).toContain('stop jobs');
+    expect(h.steps).not.toContain('close database pool');
+
+    release();
+    const answered = await response;
+    expect(answered.status).toBe(200);
+    expect(answered.headers.get('connection')).toBe('close');
+    expect(await h.proc.exited).toBe(0);
+    expect(h.steps.slice(-5)).toEqual([
+      'stop jobs',
+      'close Service Bus',
+      'close audit sender',
+      'close database pool',
+      'flush',
+    ]);
+    expect(h.messages()).toContain('Received SIGTERM, shutting down');
+  });
+
   it('logs each cleanup that fails, still closes the rest, and exits 1', async () => {
     const h = harness({
       cleanups: [

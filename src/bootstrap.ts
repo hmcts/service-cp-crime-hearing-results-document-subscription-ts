@@ -57,6 +57,18 @@ export interface Service {
 
 export function createService(parts: ServiceParts): Service {
   let jobs: { stop(): void }[] = [];
+  // Once shutdown starts, a response to a request already in flight closes its connection. Without
+  // this a keep-alive client would hold the server open for Fastify's keep-alive timeout (72 s),
+  // past the platform's grace period, after its request had finished.
+  let stopping = false;
+  parts.app.addHook('preClose', (done) => {
+    stopping = true;
+    done();
+  });
+  parts.app.addHook('onSend', (_request, reply, payload, done) => {
+    if (stopping) reply.header('connection', 'close');
+    done(null, payload);
+  });
   return {
     app: parts.app,
     async start() {
