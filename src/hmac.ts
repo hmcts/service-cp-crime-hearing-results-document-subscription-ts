@@ -4,6 +4,7 @@ import type { SecretStore } from './secret-store.js';
 
 // HmacManager, HmacKeyService, HmacSigningService and EncodingService from the Java service.
 
+// HmacKeyService's SECRET_BYTES_LENGTH: a 32-byte HMAC-SHA256 key.
 const SECRET_BYTES = 32;
 
 export interface KeyPair {

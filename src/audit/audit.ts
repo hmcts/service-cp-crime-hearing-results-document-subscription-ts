@@ -22,7 +22,14 @@ export const ARTEMIS_PORT = 61616;
 // the delay where the Core client multiplies it by 1.5).
 const RETRY_INTERVAL_MS = 2_000;
 const MAX_RETRY_INTERVAL_MS = 30_000;
+// The library's call_timeout=15000: how long a send waits for the broker to accept a message.
 const CALL_TIMEOUT_MS = 15_000;
+// The library's connection_ttl=60000, as the AMQP idle timeout.
+const CONNECTION_TTL_MS = 60_000;
+// ArtemisConnectivityChecker's call_timeout=5000 and connection_ttl=5000 for the hourly probe.
+const PROBE_TIMEOUT_MS = 5_000;
+// Not from Java: how long the probe waits for the broker to close its socket before destroying it.
+const PROBE_SOCKET_CLOSE_MS = 1_000;
 // How long a send waits for a connection to the broker when there is none. The Java library makes
 // one more connection attempt per send and gives up after about one retry interval (2 s, measured
 // with the broker down), whether or not block-on-failure is set; waiting the whole call timeout here
@@ -121,7 +128,7 @@ export class ArtemisAuditSender implements AuditSender {
       reconnect: true,
       initial_reconnect_delay: RETRY_INTERVAL_MS,
       max_reconnect_delay: MAX_RETRY_INTERVAL_MS,
-      idle_time_out: 60_000,
+      idle_time_out: CONNECTION_TTL_MS,
       // Keep reconnecting whatever the broker closed the connection with, as the JMS failover
       // transport does. rhea otherwise gives up and throws on anything but amqp:connection:forced.
       all_errors_non_fatal: true,
@@ -242,7 +249,11 @@ function uuidOrNull(value: string | undefined): string | null {
 }
 
 // ArtemisConnectivityChecker: an hourly probe of each broker, logged.
-export function checkBrokerConnectivity(host: string, tls: TlsOptions = {}, timeoutMs = 5_000): Promise<boolean> {
+export function checkBrokerConnectivity(
+  host: string,
+  tls: TlsOptions = {},
+  timeoutMs = PROBE_TIMEOUT_MS,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const connection = rhea.create_container().connect({ ...tlsOptions(host, tls), reconnect: false });
     const timer = setTimeout(() => finish(false), timeoutMs);
@@ -257,7 +268,7 @@ export function checkBrokerConnectivity(host: string, tls: TlsOptions = {}, time
         connection.close();
         // After rhea has written the close frame (it does so on the next tick).
         setImmediate(() => socket?.end());
-        setTimeout(() => socket?.destroy(), 1_000).unref();
+        setTimeout(() => socket?.destroy(), PROBE_SOCKET_CLOSE_MS).unref();
       } else {
         socket?.destroy();
       }

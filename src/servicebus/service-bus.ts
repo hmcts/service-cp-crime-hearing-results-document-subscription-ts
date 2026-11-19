@@ -25,10 +25,16 @@ import {
 
 export type MessageHandler = (queueName: string, targetUrl: string | null, message: string) => Promise<void>;
 
+// ServiceBusProcessorService's MAX_WAIT_SECONDS (120) and POLL_SECONDS (1) for the namespace to answer.
 const READY_TIMEOUT_MS = 120_000;
 const READY_POLL_MS = 1_000;
+// ServiceBusClientService's RECEIVE_TIMEOUT (5 s) and MAX_EMPTY_RECEIVES (3) for the dead-letter purge.
 const DLQ_RECEIVE_TIMEOUT_MS = 5_000;
 const DLQ_MAX_EMPTY_RECEIVES = 3;
+// ServiceBusAdminBase's queue options: messages expire after an hour and are delivered once.
+const QUEUE_MESSAGE_TTL = 'PT1H';
+const QUEUE_MAX_DELIVERY_COUNT = 1;
+const MS_PER_DAY = 86_400_000;
 
 export class ServiceBus implements QueueSender {
   private readonly client: ServiceBusClient;
@@ -100,7 +106,7 @@ export class ServiceBus implements QueueSender {
 
   // Deletes dead-lettered messages older than the retention; leaves newer ones in place.
   async clearDeadLetterQueue(queueName: string, olderThanDays: number): Promise<number> {
-    const cutoff = Date.now() - olderThanDays * 86_400_000;
+    const cutoff = Date.now() - olderThanDays * MS_PER_DAY;
     const receiver = this.client.createReceiver(queueName, { subQueueType: 'deadLetter', receiveMode: 'peekLock' });
     const skipped = new Set<string>();
     let count = 0;
@@ -176,7 +182,10 @@ export class ServiceBus implements QueueSender {
     this.log.info(`Creating queue ${queueName}`);
     // A failed attempt is re-queued as a new message, so the broker never redelivers: one delivery,
     // then dead-letter.
-    await this.admin.createQueue(queueName, { defaultMessageTimeToLive: 'PT1H', maxDeliveryCount: 1 });
+    await this.admin.createQueue(queueName, {
+      defaultMessageTimeToLive: QUEUE_MESSAGE_TTL,
+      maxDeliveryCount: QUEUE_MAX_DELIVERY_COUNT,
+    });
   }
 
   private startProcessor(queueName: string, handler: MessageHandler): void {

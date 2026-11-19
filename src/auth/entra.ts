@@ -164,6 +164,8 @@ function toClientId(claims: JWTPayload): string {
 //   successful fetch), so an Entra outage costs one short attempt per TTL rather than a wait on
 //   every request.
 export class JwksCache {
+  // Nimbus's refresh-ahead window, and AppConfig's JWKS_MIN_REFRESH_INTERVAL_MS (30 s) and
+  // JWKS_OUTAGE_TTL_MS (24 h).
   private static readonly REFRESH_AHEAD_MS = 30_000;
   private static readonly MIN_REFRESH_INTERVAL_MS = 30_000;
   private static readonly OUTAGE_TTL_MS = 24 * 3_600_000;

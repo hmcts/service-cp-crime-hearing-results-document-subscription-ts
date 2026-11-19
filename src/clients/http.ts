@@ -20,7 +20,14 @@ export class HttpStatusError extends Error {
 }
 
 const REDIRECTS = new Set([300, 301, 302, 303, 307, 308]);
+// HttpURLConnection's http.maxRedirects default, which RestTemplate follows.
 const MAX_REDIRECTS = 20;
+// The JDK HttpClient's keep-alive timeout (HttpClientImpl.DEFAULT_KEEP_ALIVE_TIMEOUT, 30 s in JDK 25),
+// which the Java fix branch's RestTemplates use.
+const KEEP_ALIVE_TIMEOUT_MS = 30_000;
+// Not from Java, whose JDK HttpClient has no limit (jdk.httpclient.connectionPoolSize 0): a cap on
+// the connections to one Material or callback origin.
+const MAX_CONNECTIONS_PER_ORIGIN = 128;
 
 export interface HttpResponse {
   statusCode: number;
@@ -42,7 +49,7 @@ export class HttpClient {
     private readonly log: Logger,
     private readonly timeoutMs: number,
   ) {
-    this.agent = new Agent({ keepAliveTimeout: 30_000, connections: 128 });
+    this.agent = new Agent({ keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS, connections: MAX_CONNECTIONS_PER_ORIGIN });
   }
 
   async send(

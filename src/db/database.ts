@@ -3,6 +3,10 @@ import pg from 'pg';
 import type { DatabaseConfig } from '../config.js';
 import type { Database } from './schema.js';
 
+// HikariCP's defaults, which the Java service does not change: connectionTimeout 30 s, idleTimeout 10 min.
+const CONNECTION_TIMEOUT_MS = 30_000;
+const IDLE_TIMEOUT_MS = 600_000;
+
 // The connection pool and the Kysely instance over it. The table types are in schema.ts.
 
 export type Db = Kysely<Database>;
@@ -23,8 +27,8 @@ export function createPool(config: DatabaseConfig): pg.Pool {
     connectionString: url.toString(),
     // Same size and timeouts as the Java service's HikariCP pool.
     max: config.maxPoolSize,
-    connectionTimeoutMillis: 30_000,
-    idleTimeoutMillis: 600_000,
+    connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
+    idleTimeoutMillis: IDLE_TIMEOUT_MS,
   });
 }
 

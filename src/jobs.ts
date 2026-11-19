@@ -6,6 +6,8 @@ import type { ServiceBus } from './servicebus/service-bus.js';
 import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE } from './servicebus/queues.js';
 import type { DocumentService } from './services/document-service.js';
 
+const MS_PER_DAY = 86_400_000;
+
 // The Java service's @Scheduled jobs. Spring cron expressions have a seconds field, which croner
 // supports. `protect` skips a run while the previous one is still going.
 export function scheduleJobs(
@@ -28,7 +30,7 @@ export function scheduleJobs(
   return [
     job('DocumentPurgeService', config.documentPurge.cron, async (log) => {
       const { retentionDays, batchSize } = config.documentPurge;
-      const cutoff = new Date(Date.now() - retentionDays * 86_400_000);
+      const cutoff = new Date(Date.now() - retentionDays * MS_PER_DAY);
       log.info(
         `DocumentPurge documentCount:${await documents.count()} removing documents older than ${retentionDays} days (cutoff ${cutoff.toISOString()})`,
       );

@@ -10,6 +10,7 @@ export interface SecretStore {
   setSecret(name: string, value: string): Promise<void>;
 }
 
+// SecretStoreServiceAzureImpl's SECRET_PREFIX and SECRET_SUFFIX: a key id is stored as hrds-<id>-hmac.
 const SECRET_PREFIX = 'hrds';
 const SECRET_SUFFIX = 'hmac';
 const VALID_NAME = /^[a-zA-Z0-9-]+$/;
