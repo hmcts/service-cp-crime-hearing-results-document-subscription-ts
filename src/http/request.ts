@@ -8,8 +8,3 @@ export function pathOf(url: string): string {
 export function header(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
-
-// Strips CR and LF so a request path cannot forge log lines (CWE-117).
-export function sanitize(value: string): string {
-  return value.replace(/[\r\n]/g, ' ');
-}

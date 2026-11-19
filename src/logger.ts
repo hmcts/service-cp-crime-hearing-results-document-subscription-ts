@@ -32,6 +32,14 @@ export function createLogger(level = 'info', destination?: DestinationStream): L
   );
 }
 
+// Replaces CR and LF with spaces in a request-supplied value before it is put into a log message, so
+// that the message cannot read as more than one line (CWE-117). The JSON lines escape both anyway;
+// this keeps a forged line out of anything that prints the message text. A value without CR or LF,
+// such as any valid id, is logged unchanged.
+export function sanitize(value: string): string {
+  return value.replace(/[\r\n]/g, ' ');
+}
+
 export function namedLogger(parent: Logger, name: string): Logger {
   return parent.child({ logger_name: name });
 }

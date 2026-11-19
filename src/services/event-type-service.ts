@@ -1,6 +1,6 @@
 import type { Db } from '../db/database.js';
 import type { components } from '../generated/api.js';
-import type { Logger } from '../logger.js';
+import { sanitize, type Logger } from '../logger.js';
 
 export type EventTypeResponse = components['schemas']['EventTypeResponse'];
 
@@ -30,7 +30,7 @@ export class EventTypeService {
       .where('event_name', '=', eventName)
       .executeTakeFirst();
     const exists = row !== undefined;
-    this.log.info(`eventExists eventName:${eventName} exists:${exists}`);
+    this.log.info(`eventExists eventName:${sanitize(eventName)} exists:${exists}`);
     return exists;
   }
 }

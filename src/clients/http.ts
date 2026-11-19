@@ -2,7 +2,7 @@ import { STATUS_CODES } from 'node:http';
 import type { Readable } from 'node:stream';
 import { Agent, request, type Dispatcher } from 'undici';
 import { CORRELATION_ID_HEADER, currentCorrelationId } from '../context.js';
-import type { Logger } from '../logger.js';
+import { sanitize, type Logger } from '../logger.js';
 
 // Outbound HTTP shared by the Material and callback clients: pooled keep-alive connections, a
 // whole-call timeout, and the caller's correlation id on every request (OutboundTracingInterceptor).
@@ -92,7 +92,8 @@ export class HttpClient {
     // An empty correlation id is sent as an empty header, as RestTemplate does.
     const outboundHeaders =
       correlationId === undefined ? headers : { ...headers, [CORRELATION_ID_HEADER]: correlationId };
-    this.log.info(`intercepted request:${url} with correlationId:${correlationId}`);
+    // The correlation id is the caller's X-Correlation-Id as sent, so CR and LF are kept out of the line.
+    this.log.info(`intercepted request:${url} with correlationId:${sanitize(String(correlationId))}`);
 
     const signal = AbortSignal.timeout(timeoutMs);
     let target = new URL(url);

@@ -3,9 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { buildAuditMessage, type AuditDetail, type AuditSender } from '../../audit/audit.js';
 import type { AuditConfig } from '../../config.js';
 import { CORRELATION_ID_HEADER, type RequestContext } from '../../context.js';
-import { namedLogger, type Logger } from '../../logger.js';
+import { namedLogger, sanitize, type Logger } from '../../logger.js';
 import { javaUuid } from '../../uuid.js';
-import { header, pathOf, sanitize } from '../request.js';
+import { header, pathOf } from '../request.js';
 
 // AuditFilter: a REQUEST message before the handler runs and a RESPONSE message before the
 // response is written.

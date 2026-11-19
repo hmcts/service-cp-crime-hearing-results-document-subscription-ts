@@ -2,9 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { REASONS, TokenValidationError, type EntraTokenValidator, type ValidatedCaller } from '../../auth/entra.js';
 import { assertAuthorized, isExemptFromValidation } from '../../auth/policy.js';
 import type { AuthConfig } from '../../config.js';
-import { namedLogger, type Logger } from '../../logger.js';
+import { namedLogger, sanitize, type Logger } from '../../logger.js';
 import type { Metrics } from '../../metrics.js';
-import { header, pathOf, sanitize } from '../request.js';
+import { header, pathOf } from '../request.js';
 
 export interface AuthDependencies {
   auth: AuthConfig;

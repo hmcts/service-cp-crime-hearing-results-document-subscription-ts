@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Config } from '../config.js';
 import { currentClientId } from '../context.js';
 import { HttpError, statusError } from '../errors.js';
-import { namedLogger, type Logger } from '../logger.js';
+import { namedLogger, sanitize, type Logger } from '../logger.js';
 import type { DocumentService } from '../services/document-service.js';
 import type { EventTypeService } from '../services/event-type-service.js';
 import type { NotificationService } from '../services/notification-service.js';
@@ -33,7 +33,7 @@ export function notificationRoutes(
     correlationIdArgument(request.headers['x-correlation-id']);
     log.info(
       `Received notification request from Progression/HearingNows Service - eventId: ${event.eventId}, ` +
-        `hearingId: ${event.hearingId}, materialId: ${event.materialId}, eventType: ${event.eventType}`,
+        `hearingId: ${event.hearingId}, materialId: ${event.materialId}, eventType: ${sanitize(event.eventType)}`,
     );
     if (config.hearingEventDisabledInDev && config.environmentName === 'DEV') {
       log.warn(`Notification processing disabled in DEV swallowing eventId:${event.eventId}`);
@@ -42,14 +42,14 @@ export function notificationRoutes(
     if (isJsonNodeIntrospection(event.payload)) {
       log.error(
         'Rejecting notification: payload is Jackson JsonNode introspection metadata, not document content ' +
-          `(producer serialisation regression). eventId: ${event.eventId}, eventType: ${event.eventType}`,
+          `(producer serialisation regression). eventId: ${event.eventId}, eventType: ${sanitize(event.eventType)}`,
       );
       return reply.status(400).send();
     }
     if (await eventTypes.eventExists(event.eventType)) {
       await notifications.queueInboundEvent(event);
     } else {
-      log.warn(`Received notification with unknown event type: ${event.eventType}`);
+      log.warn(`Received notification with unknown event type: ${sanitize(event.eventType)}`);
     }
     return reply.status(202).send();
   });

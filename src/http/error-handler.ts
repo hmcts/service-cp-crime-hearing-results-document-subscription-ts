@@ -2,8 +2,8 @@ import { STATUS_CODES } from 'node:http';
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { HttpStatusError } from '../clients/http.js';
 import { HttpError, type ErrorCode } from '../errors.js';
-import { namedLogger, type Logger } from '../logger.js';
-import { header, pathOf, sanitize } from './request.js';
+import { namedLogger, sanitize, type Logger } from '../logger.js';
+import { header, pathOf } from './request.js';
 
 // GlobalExceptionHandler: every error becomes { error, message } with the Java service's status,
 // code, message and log line; an unknown path is NoResourceFoundException's 404.
@@ -13,8 +13,10 @@ export function registerErrorHandlers(app: FastifyInstance, logger: Logger): voi
   app.setErrorHandler<FastifyError | Error>((error, request, reply) => {
     const { status, code, message, log } = mapError(error, header(request.headers['content-type']));
     // Java logs the message only; the stack is kept for the unexpected 500s and the 415 it also traces.
-    if (status >= 500 || status === 415) errorLog.error({ err: error }, log);
-    else errorLog.error(log);
+    // The message can carry request text (an invalid path id or X-Correlation-Id), so CR and LF are
+    // replaced in the log line; the response body keeps the message as Java sends it.
+    if (status >= 500 || status === 415) errorLog.error({ err: error }, sanitize(log));
+    else errorLog.error(sanitize(log));
     return reply.status(status).send({ error: code, message });
   });
 
