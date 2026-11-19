@@ -72,7 +72,7 @@ describe('loadConfig', () => {
     ['SERVICE_BUS_RETRY_DURATIONS', '1s,soon'],
   ])('rejects %s=%j', (name, value) => {
     expect(() => loadConfig({ ...minimal, [name]: value })).toThrow(
-      name === 'DATASOURCE_URL' ? /postgresql/ : new RegExp(name),
+      name === 'DATASOURCE_URL' ? /postgresql URL, not mysql:/ : new RegExp(name),
     );
   });
 });
@@ -95,6 +95,39 @@ describe('jdbcToPostgresUrl', () => {
   it('drops the jdbc: prefix and keeps parameters', () => {
     expect(jdbcToPostgresUrl('jdbc:postgresql://db:5432/appdb?sslmode=require')).toBe(
       'postgresql://db:5432/appdb?sslmode=require',
+    );
+  });
+});
+
+// Review item 25: a configuration error names the variable but never repeats a URL or connection
+// string, which can carry a password.
+describe('configuration errors do not repeat secrets', () => {
+  const minimal = { AUTH_MODE: 'OFF' };
+  it.each([
+    [
+      'DATASOURCE_URL',
+      'jdbc:mysql://app:s3cr3t-pw@db.internal/appdb',
+      'DATASOURCE_URL must be a postgresql URL, not mysql:',
+    ],
+    ['DATASOURCE_URL', 'jdbc:postgresql://app:s3cr3t-pw@[db.internal/appdb', 'DATASOURCE_URL is not a valid URL'],
+    ['DATASOURCE_URL', 'jdbc:postgresql//db.internal/appdb?password=s3cr3t-pw', 'DATASOURCE_URL is not a valid URL'],
+    ['MATERIAL_CLIENT_URL', 'http//app:s3cr3t-pw@material', 'Invalid MATERIAL_CLIENT_URL: not a valid URL'],
+  ])('%s %s', (name, value, message) => {
+    let error: unknown;
+    try {
+      loadConfig({ ...minimal, [name]: value });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(message);
+    // Nothing on the error object either (URL's TypeError carries the input).
+    expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain('s3cr3t-pw');
+  });
+
+  it('an invalid vault URI is not repeated', () => {
+    expect(() => loadConfig({ ...minimal, AZURE_VAULT_ENABLED: 'true', AZURE_VAULT_URI: 'vault s3cr3t-pw' })).toThrow(
+      /^Invalid AZURE_VAULT_URI: not a valid URL$/,
     );
   });
 });

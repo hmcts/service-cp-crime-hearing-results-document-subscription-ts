@@ -76,7 +76,8 @@ export interface Config {
 
 // Every default, keyed by the environment variable that overrides it. The values and names are the
 // Java service's application.yaml (`${NAME:default}`) unless a comment says otherwise. These are
-// local-development values: the deployed values come from the environment.
+// local-development values: the deployed values come from the environment. Neither a default nor a
+// configured connection string or URL is logged, and the errors below do not repeat them.
 export const DEFAULTS = {
   // server.port. PORT is also read, as a fallback, for platforms that set it.
   SERVER_PORT: '4550',
@@ -241,12 +242,14 @@ function validateAuth(auth: AuthConfig, environmentName: EnvironmentName): void 
 }
 
 // DATASOURCE_URL is a JDBC URL (jdbc:postgresql://host:port/db?params); node-postgres takes the
-// same URL without the jdbc: prefix.
+// same URL without the jdbc: prefix. The URL can carry a user and password (in the authority or as
+// parameters), so an error names the problem but never repeats the value.
 export function jdbcToPostgresUrl(value: string): string {
   const stripped = value.replace(/^jdbc:/, '');
-  const parsed = new URL(stripped);
-  if (parsed.protocol !== 'postgresql:' && parsed.protocol !== 'postgres:') {
-    throw new Error(`DATASOURCE_URL must be a postgresql URL: ${value}`);
+  if (!URL.canParse(stripped)) throw new Error('DATASOURCE_URL is not a valid URL');
+  const { protocol } = new URL(stripped);
+  if (protocol !== 'postgresql:' && protocol !== 'postgres:') {
+    throw new Error(`DATASOURCE_URL must be a postgresql URL, not ${protocol}`);
   }
   return stripped;
 }
@@ -304,11 +307,8 @@ function oneOf<T extends string>(name: string, value: string, allowed: readonly 
   return upper as T;
 }
 
+// The value is not repeated in the error: a URL can carry credentials.
 function url(name: string, value: string): string {
-  try {
-    new URL(value);
-  } catch {
-    throw new Error(`Invalid ${name}: "${value}"`);
-  }
+  if (!URL.canParse(value)) throw new Error(`Invalid ${name}: not a valid URL`);
   return value;
 }

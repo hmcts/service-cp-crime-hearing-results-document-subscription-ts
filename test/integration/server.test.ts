@@ -66,6 +66,12 @@ describe('bootstrap', () => {
     expect(at('skipping queue initialisation')).toBeLessThan(at(`listening on 127.0.0.1:${port}`));
     expect(at('Received SIGTERM, shutting down')).toBeGreaterThan(at(`listening on 127.0.0.1:${port}`));
     expect(lines().filter((line) => line.level === 'ERROR' || line.level === 'FATAL')).toEqual([]);
+    // Review item 25: neither the default Service Bus connection strings nor the database URL and
+    // credentials appear in any line.
+    const text = JSON.stringify(lines());
+    for (const secret of ['SAS_KEY_VALUE', 'Endpoint=sb://', 'postgresql://', url.host]) {
+      expect(text).not.toContain(secret);
+    }
   });
 });
 
