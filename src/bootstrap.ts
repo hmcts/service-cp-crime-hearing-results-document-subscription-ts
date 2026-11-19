@@ -149,6 +149,8 @@ export function bootstrap(config: Config, logger: Logger): Service {
     config.auth.jwksUri,
     config.auth.jwksCacheTtlSeconds * 1000,
     namedLogger(logger, 'JwksCache'),
+    Date.now,
+    metrics.jwksFetchFailure,
   );
   const app = buildApp({
     config,

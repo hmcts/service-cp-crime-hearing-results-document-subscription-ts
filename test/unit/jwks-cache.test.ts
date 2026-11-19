@@ -1,7 +1,8 @@
 import { exportJWK, generateKeyPair } from 'jose';
+import { Counter, Registry } from 'prom-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { JwksCache } from '../../src/auth/entra.js';
-import { silentLogger } from '../helpers/logging.js';
+import { capturingLogger, silentLogger } from '../helpers/logging.js';
 import { startStubServer, type StubResponse, type StubServer } from '../helpers/stub-server.js';
 
 // The Nimbus JWKSource behaviour the Java service configures: cache for the TTL, at most one fetch
@@ -87,6 +88,35 @@ describe('JwksCache', () => {
     advance(31_000);
     await expect(jwks.getKey({ alg: 'RS256', kid: 'rotated' })).rejects.toThrow();
     expect(server.requests).toHaveLength(3);
+    await jwks.close();
+  });
+
+  it('logs and counts each failed fetch, by whether stale keys were served', async () => {
+    const registry = new Registry();
+    const failures = new Counter({ name: 'f', help: 'f', labelNames: ['outcome'], registers: [registry] });
+    const { logger, lines } = capturingLogger();
+    let now = 1_000_000;
+    const jwks = new JwksCache(`${server.url}/keys`, TTL_MS, logger, () => now, failures);
+    const counts = async () =>
+      Object.fromEntries((await failures.get()).values.map((v) => [String(v.labels.outcome), v.value]));
+
+    respond = down;
+    await expect(jwks.getKey(HEADER)).rejects.toThrow('JWKS fetch returned 503');
+    expect(await counts()).toEqual({ no_keys: 1 });
+
+    respond = ok;
+    now += 31_000;
+    await jwks.getKey(HEADER);
+    respond = down;
+    // A background refresh in the last 30 s: the request is served, the failure still recorded.
+    now += TTL_MS - 10_000;
+    await expect(jwks.getKey(HEADER)).resolves.toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await counts()).toEqual({ no_keys: 1, served_stale: 1 });
+    expect(lines().map((line) => [line.level, line.message])).toEqual([
+      ['WARN', 'JWKS fetch failed'],
+      ['WARN', 'JWKS refresh failed; serving cached keys'],
+    ]);
     await jwks.close();
   });
 

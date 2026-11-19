@@ -1,4 +1,5 @@
 import { createLocalJWKSet, decodeJwt, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from 'jose';
+import type { Counter } from 'prom-client';
 import { Agent, request } from 'undici';
 import type { AuthConfig } from '../config.js';
 import type { Logger } from '../logger.js';
@@ -188,11 +189,15 @@ export class JwksCache {
     private readonly ttlMs: number,
     private readonly log: Logger,
     private readonly now: () => number = Date.now,
+    // Metrics.jwksFetchFailure; counted with the outcome of each failed fetch.
+    private readonly failures?: Pick<Counter<'outcome'>, 'inc'>,
   ) {}
 
   async getKey(header: Parameters<ReturnType<typeof createLocalJWKSet>>[0]) {
     const now = this.now();
     if (!this.keySet || now >= this.expiresAt) await this.refresh();
+    // A background refresh: its failure is logged and counted in fetch(), and this request goes on
+    // with the keys it has.
     else if (now >= this.expiresAt - JwksCache.REFRESH_AHEAD_MS) this.refresh().catch(() => undefined);
     try {
       return await this.current()(header);
@@ -229,6 +234,7 @@ export class JwksCache {
       this.expiresAt = this.fetchedAt + this.ttlMs;
     } catch (err) {
       const stale = this.keySet !== undefined && this.now() - this.fetchedAt < JwksCache.OUTAGE_TTL_MS;
+      this.failures?.inc({ outcome: stale ? 'served_stale' : 'no_keys' });
       this.log.warn({ err }, stale ? 'JWKS refresh failed; serving cached keys' : 'JWKS fetch failed');
       if (!stale) throw err;
       this.expiresAt = this.now() + this.ttlMs;

@@ -22,6 +22,16 @@ export class Metrics {
     registers: [this.registry],
   });
 
+  // Not in Java (Nimbus does not report its fetch failures): a failed fetch of Entra's signing keys,
+  // labelled by what the cache did next. served_stale keeps the last good keys; no_keys means token
+  // validation fails until a fetch succeeds.
+  readonly jwksFetchFailure = new Counter({
+    name: 'cp_auth_jwks_fetch_failure_total',
+    help: 'Failed fetches of the Entra signing keys (JWKS)',
+    labelNames: ['outcome'],
+    registers: [this.registry],
+  });
+
   constructor(collectDefaults = true) {
     if (collectDefaults) collectDefaultMetrics({ register: this.registry });
   }
