@@ -8,6 +8,9 @@ import type { Logger } from './logger.js';
 export interface SecretStore {
   getSecret(name: string): Promise<string | undefined>;
   setSecret(name: string, value: string): Promise<void>;
+  // Not in the Java interface: removes a secret whose subscription was never stored (see
+  // SubscriptionService.createClientSubscription).
+  deleteSecret(name: string): Promise<void>;
 }
 
 // SecretStoreServiceAzureImpl's SECRET_PREFIX and SECRET_SUFFIX: a key id is stored as hrds-<id>-hmac.
@@ -42,6 +45,12 @@ export class KeyVaultSecretStore implements SecretStore {
   async setSecret(name: string, value: string): Promise<void> {
     await this.client.setSecret(fullSecretName(name), value);
   }
+
+  // Starts the deletion and does not wait for it. With soft delete on, the secret stays recoverable
+  // for the vault's retention period; it is not purged.
+  async deleteSecret(name: string): Promise<void> {
+    await this.client.beginDeleteSecret(fullSecretName(name));
+  }
 }
 
 // Local and test use only. Like the Java stub it holds a single secret shared by every key id, so
@@ -59,6 +68,12 @@ export class StubSecretStore implements SecretStore {
   setSecret(_name: string, value: string): Promise<void> {
     this.log.warn('WARNING SecretService is stubbed. Do not use in real environments');
     this.secret = value;
+    return Promise.resolve();
+  }
+
+  // The one secret is shared by every key id, so there is nothing to delete for one of them.
+  deleteSecret(_name: string): Promise<void> {
+    this.log.warn('WARNING SecretService is stubbed. Do not use in real environments');
     return Promise.resolve();
   }
 }

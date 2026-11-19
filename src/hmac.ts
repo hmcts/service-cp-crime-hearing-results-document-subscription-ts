@@ -36,6 +36,10 @@ export class HmacManager {
     await this.secrets.setSecret(keyPair.keyId, keyPair.secret.toString('base64'));
   }
 
+  async deleteKey(keyId: string): Promise<void> {
+    await this.secrets.deleteSecret(keyId);
+  }
+
   async rotateSecret(keyId: string): Promise<string> {
     const encoded = randomBytes(SECRET_BYTES).toString('base64');
     await this.secrets.setSecret(keyId, encoded);

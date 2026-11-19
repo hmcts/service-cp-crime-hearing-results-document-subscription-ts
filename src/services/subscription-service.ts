@@ -54,6 +54,7 @@ export class SubscriptionService {
       updated_at: now,
     };
 
+    let secretStored = false;
     try {
       await this.db.transaction().execute(async (tx) => {
         await tx.insertInto('client').values(client).execute();
@@ -69,8 +70,12 @@ export class SubscriptionService {
         // loses a race for the client id fails at the insert above and never writes a secret, and
         // a failed write rolls the rows back. (Java writes the secret first; deliberate difference.)
         await this.hmac.storeKey(keyPair);
+        secretStored = true;
       });
     } catch (err) {
+      // The secret was written but the rows were not committed: remove it so that no secret is
+      // left without a subscription. The original error still answers the request.
+      if (secretStored) await this.deleteOrphanedKey(clientId, keyPair.keyId);
       // Two creates for one client can both pass the check above. The loser's insert waits for the
       // winner's commit and then violates client_pkey; it gets the same 409 as a sequential
       // duplicate. Java answers 500 with the database message here (deliberate difference).
@@ -195,6 +200,19 @@ export class SubscriptionService {
     const invalid = requested.filter((name) => !foundNames.has(name)).sort();
     if (invalid.length > 0) throw illegalArgument(`Invalid event type(s): ${invalid.join(', ')}`);
     return found.map((row) => row.id);
+  }
+
+  // Best effort: a failure here is logged and does not replace the error that caused it.
+  private async deleteOrphanedKey(clientId: string, keyId: string): Promise<void> {
+    try {
+      await this.hmac.deleteKey(keyId);
+      this.log.warn(`createClientSubscription not committed clientId:${clientId}; deleted its secret keyId:${keyId}`);
+    } catch (err) {
+      this.log.error(
+        { err },
+        `createClientSubscription not committed clientId:${clientId}; could not delete its secret keyId:${keyId}`,
+      );
+    }
   }
 
   private duplicate(clientId: string, existing: ClientRow): Error {

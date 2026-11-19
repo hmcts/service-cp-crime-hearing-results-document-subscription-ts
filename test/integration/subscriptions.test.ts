@@ -166,6 +166,91 @@ describe('POST /client-subscriptions', () => {
     }
   });
 
+  describe('when the transaction fails after the secret is written', () => {
+    const { logger, lines } = capturingLogger();
+    let logged: TestApp;
+    beforeAll(async () => {
+      logged = await buildTestApp(database, { logger });
+    });
+    afterAll(() => logged.close());
+
+    // Lets the create's transaction run to the end, secret write included, then fails it as a
+    // failed COMMIT would: the rows are rolled back after the secret is in the vault.
+    const failNextCommit = () => {
+      const transaction = database.db.transaction.bind(database.db);
+      return vi.spyOn(database.db, 'transaction').mockImplementationOnce(() => {
+        const builder = transaction();
+        return {
+          execute: (fn: Parameters<typeof builder.execute>[0]) =>
+            builder.execute(async (tx) => {
+              await fn(tx);
+              throw new Error('could not commit');
+            }),
+        } as unknown as ReturnType<typeof transaction>;
+      });
+    };
+    const postCreate = () =>
+      logged.app.inject({
+        method: 'POST',
+        url: '/client-subscriptions',
+        headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
+        payload: JSON.stringify(validRequest),
+      });
+
+    it('deletes the secret, logs it, and answers 500 with the original error', async () => {
+      failNextCommit();
+      const setSecret = vi.spyOn(logged.secrets, 'setSecret');
+      const deleteSecret = vi.spyOn(logged.secrets, 'deleteSecret');
+      try {
+        const res = await postCreate();
+        expect(res.statusCode).toBe(500);
+        expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'could not commit' });
+        expect(await database.db.selectFrom('client').selectAll().execute()).toEqual([]);
+        const keyId = setSecret.mock.calls[0]![0];
+        expect(deleteSecret.mock.calls).toEqual([[keyId]]);
+        const messages = lines().map((line) => `${String(line.level)} ${String(line.message)}`);
+        const deleted = messages.indexOf(
+          `WARN createClientSubscription not committed clientId:${CLIENT_A}; deleted its secret keyId:${keyId}`,
+        );
+        expect(deleted).toBeGreaterThan(-1);
+        expect(messages.indexOf('ERROR Exception could not commit')).toBeGreaterThan(deleted);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('logs a failed delete and still answers with the original error', async () => {
+      failNextCommit();
+      const setSecret = vi.spyOn(logged.secrets, 'setSecret');
+      vi.spyOn(logged.secrets, 'deleteSecret').mockRejectedValueOnce(new Error('vault unavailable'));
+      try {
+        const res = await postCreate();
+        expect(res.statusCode).toBe(500);
+        expect(errorOf(res.body).message).toBe('could not commit');
+        const keyId = setSecret.mock.calls[0]![0];
+        const failure = lines().find((line) => String(line.message).includes('could not delete its secret'));
+        expect(failure).toMatchObject({
+          level: 'ERROR',
+          message: `createClientSubscription not committed clientId:${CLIENT_A}; could not delete its secret keyId:${keyId}`,
+          err: { message: 'vault unavailable' },
+        });
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('does not delete anything when the secret was never written', async () => {
+      vi.spyOn(logged.secrets, 'setSecret').mockRejectedValueOnce(new Error('vault unavailable'));
+      const deleteSecret = vi.spyOn(logged.secrets, 'deleteSecret');
+      try {
+        expect((await postCreate()).statusCode).toBe(500);
+        expect(deleteSecret).not.toHaveBeenCalled();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  });
+
   it.each([
     [{ eventTypes: ['WEE_Remand'] }, 'notificationEndpoint is required'],
     [
