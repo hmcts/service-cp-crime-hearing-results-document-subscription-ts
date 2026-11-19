@@ -3,7 +3,7 @@ import type { MaterialClient } from '../clients/material-client.js';
 import type { Db } from '../db/database.js';
 import type { components } from '../generated/api.js';
 import type { HmacManager } from '../hmac.js';
-import type { Logger } from '../logger.js';
+import { namedLogger, type Logger } from '../logger.js';
 import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, type QueueSender } from '../servicebus/queues.js';
 import type { EventPayload } from '../validation.js';
 import type { DocumentService } from './document-service.js';
@@ -30,6 +30,14 @@ export interface EventNotificationPayloadWrapper {
 const EXAMPLE_ENDPOINT = 'https://example.com';
 
 export class NotificationService {
+  // One logger per Java class whose lines this class writes, so that each line keeps its
+  // logger_name (the KQL queries match on the whole line).
+  private readonly handlersLog: Logger;
+  private readonly managerLog: Logger;
+  private readonly serviceLog: Logger;
+  private readonly materialLog: Logger;
+  private readonly deliveryLog: Logger;
+
   constructor(
     private readonly db: Db,
     private readonly material: MaterialClient,
@@ -37,8 +45,14 @@ export class NotificationService {
     private readonly hmac: HmacManager,
     private readonly callbacks: CallbackClient,
     private readonly queues: QueueSender,
-    private readonly log: Logger,
-  ) {}
+    logger: Logger,
+  ) {
+    this.handlersLog = namedLogger(logger, 'ServiceBusHandlers');
+    this.managerLog = namedLogger(logger, 'NotificationManager');
+    this.serviceLog = namedLogger(logger, 'NotificationService');
+    this.materialLog = namedLogger(logger, 'MaterialService');
+    this.deliveryLog = namedLogger(logger, 'CallbackDeliveryService');
+  }
 
   // POST /notifications: queue the event for the inbound stage.
   async queueInboundEvent(event: EventPayload): Promise<void> {
@@ -48,11 +62,11 @@ export class NotificationService {
   async handleMessage(queueName: string, targetUrl: string | null, message: string): Promise<void> {
     if (queueName === NOTIFICATIONS_INBOUND_QUEUE) {
       const event = JSON.parse(message) as EventPayload;
-      this.log.info(`handleMessageType ${queueName} eventId:${event.eventId}`);
+      this.handlersLog.info(`handleMessageType ${queueName} eventId:${event.eventId}`);
       await this.processInboundEvent(event);
     } else if (queueName === NOTIFICATIONS_OUTBOUND_QUEUE) {
       const wrapper = JSON.parse(message) as EventNotificationPayloadWrapper;
-      this.log.info(`handleMessageType ${queueName}`);
+      this.handlersLog.info(`handleMessageType ${queueName}`);
       await this.callbacks.sendNotification(
         targetUrl!,
         wrapper.keyId,
@@ -62,14 +76,21 @@ export class NotificationService {
     } else {
       throw new Error(`Invalid queue name ${queueName}`);
     }
-    this.log.info('handleMessageType completed OK');
+    this.handlersLog.info('handleMessageType completed OK');
   }
 
   private async processInboundEvent(event: EventPayload): Promise<void> {
-    this.log.info(`processNotification eventId:${event.eventId} materialId:${event.materialId}`);
+    this.managerLog.info(`processNotification eventId:${event.eventId} materialId:${event.materialId}`);
+    // NotificationService.processInboundEvent and MaterialService.getMaterialMetadata. The
+    // outbound-events-by-type dashboard reads the event type from the first line.
+    this.serviceLog.info(
+      `processInboundEvent eventId:${event.eventId} materialId:${event.materialId} eventType:${event.eventType}`,
+    );
+    this.materialLog.info(`getMaterialMetadata materialId:${event.materialId}`);
     // A 404 here means Material has not got the document yet; the queue retries later.
     const metadata = await this.material.getMetadata(event.materialId);
     const documentId = await this.documents.saveDocumentMapping(metadata.materialId, event.eventType);
+    this.serviceLog.info(`processInboundEvent complete eventId:${event.eventId} documentId:${documentId}`);
 
     const subscribers = await this.db
       .selectFrom('client as c')
@@ -81,7 +102,7 @@ export class NotificationService {
       .execute();
     const payload = toNotificationPayload(documentId, event);
     const payloadJson = JSON.stringify(payload);
-    this.log.info(`sending ${subscribers.length} outbound notifications`);
+    this.deliveryLog.info(`sending ${subscribers.length} outbound notifications`);
 
     // The secrets are fetched from Key Vault for all subscribers at once rather than one after the
     // other. The messages are still queued one at a time in subscriber order, and a failure stops at
@@ -95,13 +116,13 @@ export class NotificationService {
       if (!subscriber.key_id) throw new Error('Hmac not found for client subscriptionId');
       const signature = await signatures[i]!;
       if (subscriber.callback_url.startsWith(EXAMPLE_ENDPOINT)) {
-        this.log.info(`Skipping notification for EXAMPLE callback endpoint:${subscriber.callback_url}`);
+        this.deliveryLog.info(`Skipping notification for EXAMPLE callback endpoint:${subscriber.callback_url}`);
         continue;
       }
       const wrapper: EventNotificationPayloadWrapper = { keyId: subscriber.key_id, signature, payload };
       await this.queues.queueMessage(NOTIFICATIONS_OUTBOUND_QUEUE, subscriber.callback_url, JSON.stringify(wrapper), 0);
     }
-    this.log.info(`processNotification complete eventId:${event.eventId} documentId:${documentId}`);
+    this.managerLog.info(`processNotification complete eventId:${event.eventId} documentId:${documentId}`);
   }
 }
 

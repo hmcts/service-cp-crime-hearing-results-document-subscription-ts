@@ -138,7 +138,7 @@ export function bootstrap(config: Config, logger: Logger): Service {
     hmac,
     new CallbackClient(callbackHttp, namedLogger(logger, 'CallbackClient')),
     serviceBus,
-    namedLogger(logger, 'NotificationManager'),
+    logger,
   );
   const audit = config.audit.enabled
     ? new ArtemisAuditSender(config.audit, namedLogger(logger, 'AuditSender'))
