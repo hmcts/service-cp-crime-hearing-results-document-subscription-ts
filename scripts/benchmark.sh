@@ -5,6 +5,16 @@
 #
 #   scripts/benchmark.sh                                  # all images, defaults below
 #   CPUS=2 RUNS=3 IMPLS="java:hrds-java:original ts:hrds-ts:latest" scripts/benchmark.sh
+#   CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 scripts/benchmark.sh   # pinned, 3 measured runs
+#
+# APP_CPUSET and WRK_CPUSET pin the service and wrk to cores (--cpuset-cpus) as well as --cpus.
+# LOAD_RUNS repeats each measured run after the one warm-up. ONLY="scenario ..." runs just those load
+# scenarios and no startup runs, appending to an existing OUT (to re-run a skipped or spread scenario).
+# Before the startups and each scenario, scripts/loadcheck.py records `uptime` and the top 5 processes outside the
+# benchmark in precheck.log, and waits up to 5 minutes for their load to fall to 2 or below; if it does not, the
+# scenario is skipped and listed in skipped.txt. Each measured run's outside load is logged there too.
+# Memory is read from the container's cgroup (v2): memory.current sampled every 200 ms, and memory.peak;
+# mem_mib is memory.current less inactive_file, which is what `docker stats` reports.
 #
 # Needs bench-wrk (docker build -t bench-wrk scripts/wrk). Only one service may use the emulator's
 # queues at a time, so stop hrds-java and hrds-ts first.
@@ -22,6 +32,10 @@ DURATION=${DURATION:-30}
 CONNECTIONS=${CONNECTIONS:-50}
 DRAIN_EVENTS=${DRAIN_EVENTS:-200}
 QUEUE_LOAD=${QUEUE_LOAD:-false}
+LOAD_RUNS=${LOAD_RUNS:-1}
+ONLY=${ONLY:-}
+APP_CPUSET=${APP_CPUSET:-}
+WRK_CPUSET=${WRK_CPUSET:-}
 IMPLS=(${IMPLS:-java:hrds-java:original java-fixed:hrds-java:fixed ts:hrds-ts:latest})
 OUT=${OUT:-bench-results/$(date +%Y%m%d-%H%M%S)-cpu${CPUS}}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,7 +47,11 @@ SB_ADMIN='Endpoint=sb://hrds-servicebus:5300;SharedAccessKeyName=RootManageShare
 
 mkdir -p "$OUT"
 now_ms() { perl -MTime::HiRes=time -e 'printf "%.0f\n", time*1000'; }
-mem_mib() { docker stats --no-stream --format '{{.MemUsage}}' "$1" | awk '{v=$1; u=v; gsub(/[0-9.]/,"",u); gsub(/[^0-9.]/,"",v); if (u=="GiB") v*=1024; if (u=="KiB") v/=1024; printf "%.1f\n", v}'; }
+cgroup() { echo "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"; }
+# MiB as docker stats reports it: memory.current less inactive_file.
+cg_mem() { awk -v c="$(cat "$1/memory.current")" '$1=="inactive_file"{printf "%.1f\n", (c-$2)/1048576}' "$1/memory.stat"; }
+cg_mib() { awk '{printf "%.1f\n", $1/1048576}' "$1/$2"; }
+mem_mib() { cg_mem "$(cgroup "$1")"; }
 psql() { docker exec hrds-db psql -U postgres -qtA "$@"; }
 token() { # azp -> unsigned JWT; AUTH_MODE=OFF reads azp without checking the signature
   local h p
@@ -55,7 +73,9 @@ start_app() { # name image db [extra env...] -> prints ms from `docker run` to f
   local runtime=(-e NODE_EXTRA_CA_CERTS=/certs/ca.pem)
   [[ $name == java* ]] && runtime=(-e 'JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore=/certs/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit')
   t0=$(now_ms)
-  docker run -d --name bench-app --network "$NET" -p "$PORT:4550" --cpus "$CPUS" --memory "$MEM" \
+  local pin=()
+  [ -n "$APP_CPUSET" ] && pin=(--cpuset-cpus "$APP_CPUSET")
+  docker run -d --name bench-app --network "$NET" -p "$PORT:4550" --cpus "$CPUS" "${pin[@]}" --memory "$MEM" \
     -v "$ROOT/stack/certs:/certs:ro" "${runtime[@]}" \
     -e "DATASOURCE_URL=jdbc:postgresql://hrds-db:5432/$db" \
     -e ENVIRONMENT_NAME=DEVELOPER -e AUTH_MODE=OFF -e AZURE_VAULT_ENABLED=false -e MATERIAL_CLIENT_URL=http://wiremock:8080 \
@@ -66,34 +86,55 @@ start_app() { # name image db [extra env...] -> prints ms from `docker run` to f
 }
 
 load() { # name label path [lua]
-  local name=$1 label=$2 path=$3 script=${4:-} sampler peak
-  local wrk=(docker run --rm --network "$NET" --cpus 3 -v "$ROOT/scripts/wrk:/scripts:ro" bench-wrk -t3 -c "$CONNECTIONS"
+  local name=$1 label=$2 path=$3 script=${4:-} sampler peak cg rep tag during
+  if [ -n "$ONLY" ] && [[ " $ONLY " != *" $label "* ]]; then return; fi
+  if ! "$ROOT/scripts/loadcheck.py" "$OUT/precheck.log" "$name $label"; then
+    echo "$name $label" >>"$OUT/skipped.txt"
+    return
+  fi
+  local wpin=()
+  [ -n "$WRK_CPUSET" ] && wpin=(--cpuset-cpus "$WRK_CPUSET")
+  local wrk=(docker run --rm --network "$NET" --cpus 3 "${wpin[@]}" -v "$ROOT/scripts/wrk:/scripts:ro" bench-wrk -t3 -c "$CONNECTIONS"
     -H "Authorization: Bearer $(token $OWNER)")
   local extra=()
   [ -n "$script" ] && extra=(-s "/scripts/$script")
+  # What else was running: the load average and the containers up, before each scenario.
+  { echo "== $(date -u +%FT%TZ) $name $label: $(uptime)"; docker ps --format '{{.Names}}' | tr '\n' ' '; echo; } >>"$OUT/precheck.log"
   "${wrk[@]}" -d "${WARMUP}s" "${extra[@]}" "http://bench-app:4550$path" >/dev/null
-  (while true; do mem_mib bench-app; done) >"$OUT/$name-$label-mem.txt" &
-  sampler=$!
   # summary.lua's done() is appended through a wrapper so it combines with the request scripts.
   if [ -n "$script" ]; then
     cat "$ROOT/scripts/wrk/$script" "$ROOT/scripts/wrk/summary.lua" >"$ROOT/scripts/wrk/.run.lua"
   else
     cp "$ROOT/scripts/wrk/summary.lua" "$ROOT/scripts/wrk/.run.lua"
   fi
-  "${wrk[@]}" -d "${DURATION}s" -s /scripts/.run.lua "http://bench-app:4550$path" | tail -1 >"$OUT/$name-$label.json"
-  kill "$sampler"
-  wait "$sampler" 2>/dev/null || true
-  peak=$(sort -n "$OUT/$name-$label-mem.txt" | tail -1)
-  node -e '
-    const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-    const rps = (r.requests / (r.duration_us / 1e6)).toFixed(0);
-    console.log([process.argv[2], process.argv[3], rps, r.p50_ms, r.p90_ms, r.p99_ms,
-      r.non2xx, r.socket_errors, process.argv[4]].join(","));
-  ' "$OUT/$name-$label.json" "$name" "$label" "$peak" | tee -a "$OUT/load.csv"
+  cg=$(cgroup bench-app)
+  for rep in $(seq 1 "$LOAD_RUNS"); do
+    tag=$label
+    [ "$LOAD_RUNS" -gt 1 ] && tag=$label-r$rep
+    # Samples: memory.current less inactive_file (as docker stats), and memory.current, in MiB.
+    (while true; do echo "$(cg_mem "$cg") $(cg_mib "$cg" memory.current)"; sleep 0.2; done) >"$OUT/$name-$tag-mem.txt" &
+    sampler=$!
+    "$ROOT/scripts/loadcheck.py" "$OUT/precheck.log" "$name $tag" --during --window "$((DURATION - 2))" &
+    during=$!
+    "${wrk[@]}" -d "${DURATION}s" -s /scripts/.run.lua "http://bench-app:4550$path" | tail -1 >"$OUT/$name-$tag.json"
+    kill "$sampler"
+    wait "$sampler" 2>/dev/null || true
+    wait "$during" || true
+    peak=$(sort -n "$OUT/$name-$tag-mem.txt" | tail -1 | cut -d' ' -f1)
+    node -e '
+      const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      const rps = (r.requests / (r.duration_us / 1e6)).toFixed(0);
+      console.log([process.argv[2], process.argv[3], rps, r.p50_ms, r.p90_ms, r.p99_ms,
+        r.non2xx, r.socket_errors, process.argv[4], process.argv[5], process.argv[6]].join(","));
+    ' "$OUT/$name-$tag.json" "$name" "$label" "$peak" "$(sort -n -k2 "$OUT/$name-$tag-mem.txt" | tail -1 | cut -d' ' -f2)" \
+      "$(cg_mib "$cg" memory.peak)" | tee -a "$OUT/load.csv"
+  done
 }
 
 reset_state() { # db: no subscriptions, empty queues, empty WireMock journal
-  psql -d "$1" -c 'delete from client_hmac; delete from client_events; delete from client; delete from document_mapping' 2>/dev/null || true
+  # TRUNCATE, not DELETE: after the create scenario each table holds ~150k rows, and the DELETE ran for over 12 min.
+  psql -d "$1" -c 'truncate client_hmac, client_events, client, document_mapping restart identity cascade' \
+    -c 'vacuum analyze client_hmac, client_events, client, document_mapping' 2>/dev/null || true
   (cd "$ROOT" && npx tsx scripts/sb-purge.ts >/dev/null)
   curl -sf -X DELETE localhost:8081/__admin/requests >/dev/null
 }
@@ -106,9 +147,11 @@ subscribe_owner() { # -> subscription id of the benchmark's single subscriber
 }
 
 curl -sf -X POST localhost:8081/__admin/mappings -d '{"request":{"method":"POST","urlPathPattern":"/callback/.*"},"response":{"status":200,"jsonBody":{"status":"accepted"}}}' >/dev/null
-echo "impl,run,startup_ms,idle_mib" >"$OUT/startup.csv"
-echo "impl,scenario,req_per_sec,p50_ms,p90_ms,p99_ms,non2xx,socket_errors,peak_mib" >"$OUT/load.csv"
-echo "impl,events,drain_ms,events_per_sec,callbacks" >"$OUT/drain.csv"
+[ -f "$OUT/startup.csv" ] || echo "impl,run,startup_ms,idle_mib,idle_current_mib,peak_mib" >"$OUT/startup.csv"
+# peak_mib: highest sample as docker stats; peak_current_mib: highest memory.current sample;
+# cgroup_peak_mib: the container's memory.peak so far (start-up and every earlier scenario included).
+[ -f "$OUT/load.csv" ] || echo "impl,scenario,req_per_sec,p50_ms,p90_ms,p99_ms,non2xx,socket_errors,peak_mib,peak_current_mib,cgroup_peak_mib" >"$OUT/load.csv"
+[ -f "$OUT/drain.csv" ] || echo "impl,events,drain_ms,events_per_sec,callbacks" >"$OUT/drain.csv"
 
 for entry in "${IMPLS[@]}"; do
   name=${entry%%:*}
@@ -120,10 +163,15 @@ for entry in "${IMPLS[@]}"; do
   # The first start runs the migrations; the measured starts find the schema in place.
   start_app "$name" "$image" "$db" >/dev/null
   cleanup
+  if [ -z "$ONLY" ] && ! "$ROOT/scripts/loadcheck.py" "$OUT/precheck.log" "$name startup"; then
+    echo "$name startup" >>"$OUT/skipped.txt"
+  fi
   for run in $(seq 1 "$RUNS"); do
+    { [ -n "$ONLY" ] || grep -qx "$name startup" "$OUT/skipped.txt" 2>/dev/null; } && break
     ms=$(start_app "$name" "$image" "$db")
     sleep 5
-    echo "$name,$run,$ms,$(mem_mib bench-app)" | tee -a "$OUT/startup.csv"
+    cg=$(cgroup bench-app)
+    echo "$name,$run,$ms,$(cg_mem "$cg"),$(cg_mib "$cg" memory.current),$(cg_mib "$cg" memory.peak)" | tee -a "$OUT/startup.csv"
     cleanup
   done
 
