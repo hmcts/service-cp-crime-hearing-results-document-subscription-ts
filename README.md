@@ -154,6 +154,15 @@ Kept so that behaviour stays identical; each should be fixed in both.
   returning the committed response, or sending the RESPONSE message before the transaction
   commits.
 
+- **Security: the audit broker's host name is not verified.** Both services connect to Artemis
+  over TLS and check the broker's certificate chain against the trust store, but not that the
+  certificate names the host: the Java audit library connects with `verifyHost=false`, and the
+  port overrides `checkServerIdentity` to do the same (`src/audit/audit.ts`, `tlsOptions`). Any
+  certificate from a trusted CA is therefore accepted for either broker, so whoever holds one could
+  stand in for the broker and read the audit stream. Turning verification on needs the brokers'
+  certificates to name the hosts the services connect to, and should be done in both services
+  together.
+
 - Error responses include internal details (Java method signatures and class names in some
   messages; the port reproduces the text).
 - An event without `custodyEstablishmentDetails` fails on every retry, 108 times in all.
