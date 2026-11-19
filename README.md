@@ -18,12 +18,15 @@ stack/up.sh                # Postgres :5433, Service Bus emulator, WireMock :808
 npm run dev                # watch mode on :4550
 npm test                   # needs the stack's Postgres; TEST_ARTEMIS_HOST=localhost and TEST_SERVICE_BUS=1
                            # add the Artemis and Service Bus emulator tests
+npm run test:unit          # test/unit only: nothing outside the process
 docker build -t hrds-ts .
 stack/run-ts.sh            # the image on :4552 against the stack; stack/run-java.sh runs a Java image on :4551
 scripts/smoke-image.sh     # starts the image against Postgres and Artemis and checks real requests
 ```
 
-The Artemis, certificate and Service Bus tests skip when what they need is missing.
+Tests are in `test/unit` (no external dependency) and `test/integration` (Postgres, and for some
+suites Artemis, the broker certificates or the Service Bus emulator), two Vitest projects; shared
+helpers are in `test/helpers`. The Artemis, certificate and Service Bus tests skip when what they need is missing.
 `TEST_REQUIRE` (comma-separated: `certs`, `artemis`, `service-bus`) names the ones that must run:
 a missing one is then a failing test, not a skip.
 
@@ -55,9 +58,11 @@ crons and `SERVICE_BUS_RETRY_DURATIONS`. `MATERIAL_DOCUMENT_TIMEOUT_MS` (5 minut
 | Java | TypeScript |
 |---|---|
 | Spring MVC controllers, generated interfaces | Fastify routes (`src/routes`), types generated from the same spec |
-| JPA entities and repositories, Flyway | Kysely (`src/db/database.ts`), a Flyway-compatible migrator (`src/db/migrate.ts`) over the unchanged SQL files |
+| JPA entities and repositories, Flyway | Kysely (table types in `src/db/schema.ts`, pool in `src/db/database.ts`), a Flyway-compatible migrator (`src/db/migrate.ts`) over the unchanged SQL files |
 | Bean Validation | `src/validation.ts`, same messages |
-| Servlet filters (tracing, Entra auth, audit) | Fastify hooks in `src/app.ts`; `src/auth`, `src/audit` |
+| Servlet filters (tracing, Entra auth, audit) | Fastify hooks in `src/http/hooks`, added by `src/app.ts`; `src/auth`, `src/audit` |
+| `GlobalExceptionHandler` | `src/http/error-handler.ts` |
+| `Application.main`, bean wiring, shutdown | `src/bootstrap.ts` (wiring, start-up order, cleanup), `src/signals.ts` (signals, exit code), `src/server.ts` |
 | `cp-audit-springboot-annotations` (JMS over Artemis Core) | `src/audit/audit.ts`, AMQP 1.0 over TLS to the same broker and topic |
 | Service Bus processors and senders | `src/servicebus` |
 | `@Scheduled` jobs | croner (`src/jobs.ts`) |
@@ -90,7 +95,9 @@ Two scripts compare the services, both against the local stack and both with tok
   callback body, valid HMAC signatures, the stored document mapping, and no callback to a subscriber
   of another event type.
 
-These are bounded checks of the cases they contain, not a proof of full equivalence.
+These are bounded checks of the cases they contain, not a proof of full equivalence. The log lines
+the Java service's KQL alerts, charts and dashboards match are checked by
+`test/integration/log-contract.test.ts`, which runs the code that writes them.
 
 Deliberate differences:
 
@@ -125,6 +132,17 @@ Deliberate differences:
   500 `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (<n>)`, before anything is sent.
 - A request body over 1 MiB gets 413 (Fastify's limit; Spring has none for JSON).
 - The log line of an unexpected 500 includes the stack trace; Java logs the message only.
+- If a create's transaction fails after its HMAC secret is written (a failed COMMIT, say), the
+  port deletes the secret (best effort; Key Vault's delete is soft) and logs the outcome; the
+  request still gets the 500 it got before. Java writes the secret before its inserts and leaves it.
+- Graceful shutdown: a response sent after SIGTERM carries `Connection: close`, so that a
+  keep-alive client does not hold the server open after its request; a resource that fails to
+  close is logged by name and the process exits 1.
+- CR and LF in request text that goes into a log message (an invalid path id or
+  `X-Correlation-Id`, an event type) are logged as spaces; Java's JSON lines escape them. The
+  response body and the correlation id field are unchanged, and valid values log identically.
+- A configuration error names the variable without repeating a URL or JDBC URL, which can carry a
+  password.
 - Two simultaneous creates for one client: both pass the duplicate check, and the second insert
   violates `client_pkey`. Java answers that request 500 with the database's message (`could not
   execute statement [ERROR: duplicate key value violates unique constraint "client_pkey" ...`, 30
@@ -134,8 +152,15 @@ Deliberate differences:
   request writes no secret and a failed vault write leaves no subscription behind.
 
 Not ported: Micrometer's `http_server_requests_seconds`, `logback_events_total`, `hikaricp_*` and
-`jvm_*` metrics. `/actuator/prometheus` has the three `cp_auth_*` counters and Node's default
-metrics. No alert in `support/` uses the missing ones.
+`jvm_*` metrics. `/actuator/prometheus` has the three `cp_auth_*` counters, Node's default
+metrics, and one counter Java does not have, `cp_auth_jwks_fetch_failure_total{outcome}`
+(`served_stale` when the last good signing keys are kept, `no_keys` when token validation fails
+until a fetch succeeds). No alert in `support/` uses the missing ones.
+
+The third review's points that would have broken parity (Java exception names, `time.ts`,
+`uuid.ts`, `email.ts`, structured logs, a schema library, the 500 body, retry categories and
+others) are listed in CODE-COMPARISON.md, "What parity costs", with what each would change and
+the lines of TypeScript that exist only for parity (610 in all).
 
 ## Known issues in both services
 
