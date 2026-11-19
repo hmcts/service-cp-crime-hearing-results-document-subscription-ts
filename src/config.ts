@@ -13,6 +13,7 @@ const MOCK_CALLBACK_ENVIRONMENTS: readonly EnvironmentName[] = ['DEVELOPER', 'DE
 export const AUTH_MODES = ['OFF', 'OBSERVE', 'ENFORCE'] as const;
 export type AuthMode = (typeof AUTH_MODES)[number];
 
+// EntraAuthProperties caps the configured clock skew at five minutes.
 const MAX_CLOCK_SKEW_SECONDS = 300;
 
 export interface DatabaseConfig {
@@ -73,86 +74,147 @@ export interface Config {
   vault: VaultConfig;
 }
 
-const DEFAULT_RETRY_DURATIONS = '0s,1s,2s,5s,10s,30s,1m,2m,5m,5m,5m,5m,5m,5m,5m,5m,5m,5m,5m,1h,1h,1h,1h,4h';
-const DEFAULT_SERVICE_BUS_ADMIN =
-  'Endpoint=sb://localhost:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;';
-const DEFAULT_SERVICE_BUS =
-  'Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;';
+// Every default, keyed by the environment variable that overrides it. The values and names are the
+// Java service's application.yaml (`${NAME:default}`) unless a comment says otherwise. These are
+// local-development values: the deployed values come from the environment.
+export const DEFAULTS = {
+  // server.port. PORT is also read, as a fallback, for platforms that set it.
+  SERVER_PORT: '4550',
+  // Node only: the address to bind (Spring binds every interface).
+  HOST: '0.0.0.0',
+  // spring.application.name.
+  APPLICATION_NAME: 'service-cp-crime-hearing-results-document-subscription',
+  // Node only: logback's root level is INFO.
+  LOG_LEVEL: 'info',
+  // environment.name.
+  ENVIRONMENT_NAME: 'UNKNOWN',
+  // hearing-event.disabled-in-dev.
+  HEARING_EVENT_DISABLED_IN_DEV: 'false',
+  // spring.datasource.url, username, password and hikari.maximum-pool-size.
+  DATASOURCE_URL: 'jdbc:postgresql://localhost:5432/appdb',
+  DATASOURCE_USERNAME: 'postgres',
+  DATASOURCE_PASSWORD: 'postgres',
+  HIKARI_MAX_POOL_SIZE: '8',
+  // material-client.url and cjscppuid.
+  MATERIAL_CLIENT_URL: 'http://localhost:8081',
+  CJSCPPUID: '00000000-0000-0000-0000-000000000000',
+  // Whole-call timeouts in milliseconds: spring.http.clients.read-timeout (HTTP_CLIENT_READ_TIMEOUT,
+  // 30 s) for the Material lookups and the callbacks, and material-client.document-read-timeout
+  // (HTTP_CLIENT_DOCUMENT_READ_TIMEOUT, 5 minutes) for the document download, which streams a PDF.
+  MATERIAL_CLIENT_TIMEOUT_MS: '30000',
+  MATERIAL_DOCUMENT_TIMEOUT_MS: '300000',
+  CALLBACK_TIMEOUT_MS: '30000',
+  // Node only: the largest document the download passes on; 0 is no limit, as in Java.
+  MATERIAL_DOCUMENT_MAX_BYTES: '0',
+  // service-bus.admin-connection, connection, retry-durations, max-tries, auto-start-processors.
+  // The connection strings are the emulator's published development key, not a credential.
+  AZURE_SERVICE_BUS_ADMIN_URI:
+    'Endpoint=sb://localhost:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;',
+  AZURE_SERVICE_BUS_URI:
+    'Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;',
+  SERVICE_BUS_RETRY_DURATIONS: '0s,1s,2s,5s,10s,30s,1m,2m,5m,5m,5m,5m,5m,5m,5m,5m,5m,5m,5m,1h,1h,1h,1h,4h',
+  SERVICE_BUS_MAX_TRIES: '108',
+  AZURE_SERVICE_BUS_AUTO_START_PROCESSORS: 'true',
+  // document.purge.retention-days, cron, batch-size.
+  DOCUMENT_PURGE_RETENTION_DAYS: '30',
+  DOCUMENT_PURGE_CRON: '0 0 2 * * *',
+  DOCUMENT_PURGE_BATCH_SIZE: '1000',
+  // dead-letter.purge.retention-days, cron.
+  DEAD_LETTER_PURGE_RETENTION_DAYS: '30',
+  DEAD_LETTER_PURGE_CRON: '0 0 3 * * *',
+  // queue-size.log.cron.
+  QUEUE_SIZE_LOG_CRON: '0 0 * * * *',
+  // cp.audit.enabled, block-on-failure, hosts.
+  AUDIT_ENABLED: 'true',
+  AUDIT_BLOCK_ON_FAILURE: 'false',
+  ARTEMIS_HOST_PRIMARY: 'localhost',
+  ARTEMIS_HOST_SECONDARY: 'localhost',
+  // auth.mode, tenant-id, audience, clock-skew-seconds, jwks-cache-ttl-seconds. The tenant and
+  // audience have no default on purpose (see validateAuth); issuer and jwks-uri derive from the
+  // tenant when blank.
+  AUTH_MODE: 'OBSERVE',
+  AUTH_TENANT_ID: '',
+  AUTH_AUDIENCE: '',
+  AUTH_CLOCK_SKEW_SECONDS: '60',
+  AUTH_JWKS_CACHE_TTL_SECONDS: '600',
+  // vault.enabled, uri, client-id.
+  AZURE_VAULT_ENABLED: 'false',
+  AZURE_VAULT_URI: '',
+  AZURE_CLIENT_ID: '00000000-0000-0000-0000-000000000000',
+} as const satisfies Record<string, string>;
+
+// ArtemisConnectivityChecker's @Scheduled(cron = "0 0 * * * *"), which has no property.
+const ARTEMIS_CONNECTIVITY_CRON = '0 0 * * * *';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const environmentName = oneOf('ENVIRONMENT_NAME', env.ENVIRONMENT_NAME ?? 'UNKNOWN', ENVIRONMENT_NAMES);
-  const authTenantId = env.AUTH_TENANT_ID ?? '';
+  const value = (name: keyof typeof DEFAULTS): string => env[name] ?? DEFAULTS[name];
+  const environmentName = oneOf('ENVIRONMENT_NAME', value('ENVIRONMENT_NAME'), ENVIRONMENT_NAMES);
+  const authTenantId = value('AUTH_TENANT_ID');
 
   const config: Config = {
-    port: integer('SERVER_PORT', env.SERVER_PORT ?? env.PORT ?? '4550', 1, 65535),
-    host: env.HOST ?? '0.0.0.0',
-    applicationName: env.APPLICATION_NAME ?? 'service-cp-crime-hearing-results-document-subscription',
-    logLevel: env.LOG_LEVEL ?? 'info',
+    port: integer('SERVER_PORT', env.SERVER_PORT ?? env.PORT ?? DEFAULTS.SERVER_PORT, 1, 65535),
+    host: value('HOST'),
+    applicationName: value('APPLICATION_NAME'),
+    logLevel: value('LOG_LEVEL'),
     environmentName,
-    hearingEventDisabledInDev: boolean('HEARING_EVENT_DISABLED_IN_DEV', env.HEARING_EVENT_DISABLED_IN_DEV ?? 'false'),
+    hearingEventDisabledInDev: boolean('HEARING_EVENT_DISABLED_IN_DEV', value('HEARING_EVENT_DISABLED_IN_DEV')),
     mockCallbackEnabled: MOCK_CALLBACK_ENVIRONMENTS.includes(environmentName),
     database: {
-      connectionString: jdbcToPostgresUrl(env.DATASOURCE_URL ?? 'jdbc:postgresql://localhost:5432/appdb'),
-      user: env.DATASOURCE_USERNAME ?? 'postgres',
-      password: env.DATASOURCE_PASSWORD ?? 'postgres',
-      maxPoolSize: integer('HIKARI_MAX_POOL_SIZE', env.HIKARI_MAX_POOL_SIZE ?? '8', 1, 1000),
+      connectionString: jdbcToPostgresUrl(value('DATASOURCE_URL')),
+      user: value('DATASOURCE_USERNAME'),
+      password: value('DATASOURCE_PASSWORD'),
+      maxPoolSize: integer('HIKARI_MAX_POOL_SIZE', value('HIKARI_MAX_POOL_SIZE'), 1, 1000),
     },
     material: {
-      url: url('MATERIAL_CLIENT_URL', env.MATERIAL_CLIENT_URL ?? 'http://localhost:8081'),
-      cjscppuid: env.CJSCPPUID ?? '00000000-0000-0000-0000-000000000000',
-      // Whole-call timeouts, as the Java service's spring.http.clients read-timeout (30 s), and its
-      // longer one for the document download, which streams a whole PDF (5 minutes).
-      timeoutMs: integer('MATERIAL_CLIENT_TIMEOUT_MS', env.MATERIAL_CLIENT_TIMEOUT_MS ?? '30000', 1),
-      documentTimeoutMs: integer('MATERIAL_DOCUMENT_TIMEOUT_MS', env.MATERIAL_DOCUMENT_TIMEOUT_MS ?? '300000', 1),
-      // Largest document the download passes on; 0 (the default) is no limit, as in Java.
-      documentMaxBytes: integer('MATERIAL_DOCUMENT_MAX_BYTES', env.MATERIAL_DOCUMENT_MAX_BYTES ?? '0', 0),
+      url: url('MATERIAL_CLIENT_URL', value('MATERIAL_CLIENT_URL')),
+      cjscppuid: value('CJSCPPUID'),
+      timeoutMs: integer('MATERIAL_CLIENT_TIMEOUT_MS', value('MATERIAL_CLIENT_TIMEOUT_MS'), 1),
+      documentTimeoutMs: integer('MATERIAL_DOCUMENT_TIMEOUT_MS', value('MATERIAL_DOCUMENT_TIMEOUT_MS'), 1),
+      documentMaxBytes: integer('MATERIAL_DOCUMENT_MAX_BYTES', value('MATERIAL_DOCUMENT_MAX_BYTES'), 0),
     },
-    callbackTimeoutMs: integer('CALLBACK_TIMEOUT_MS', env.CALLBACK_TIMEOUT_MS ?? '30000', 1),
+    callbackTimeoutMs: integer('CALLBACK_TIMEOUT_MS', value('CALLBACK_TIMEOUT_MS'), 1),
     serviceBus: {
-      adminConnectionString: env.AZURE_SERVICE_BUS_ADMIN_URI ?? DEFAULT_SERVICE_BUS_ADMIN,
-      connectionString: env.AZURE_SERVICE_BUS_URI ?? DEFAULT_SERVICE_BUS,
-      retryDelaysMs: parseDurations(
-        'SERVICE_BUS_RETRY_DURATIONS',
-        env.SERVICE_BUS_RETRY_DURATIONS ?? DEFAULT_RETRY_DURATIONS,
-      ),
-      maxTries: integer('SERVICE_BUS_MAX_TRIES', env.SERVICE_BUS_MAX_TRIES ?? '108', 1),
+      adminConnectionString: value('AZURE_SERVICE_BUS_ADMIN_URI'),
+      connectionString: value('AZURE_SERVICE_BUS_URI'),
+      retryDelaysMs: parseDurations('SERVICE_BUS_RETRY_DURATIONS', value('SERVICE_BUS_RETRY_DURATIONS')),
+      maxTries: integer('SERVICE_BUS_MAX_TRIES', value('SERVICE_BUS_MAX_TRIES'), 1),
       autoStartProcessors: boolean(
         'AZURE_SERVICE_BUS_AUTO_START_PROCESSORS',
-        env.AZURE_SERVICE_BUS_AUTO_START_PROCESSORS ?? 'true',
+        value('AZURE_SERVICE_BUS_AUTO_START_PROCESSORS'),
       ),
     },
     documentPurge: {
-      retentionDays: integer('DOCUMENT_PURGE_RETENTION_DAYS', env.DOCUMENT_PURGE_RETENTION_DAYS ?? '30', 0),
-      cron: env.DOCUMENT_PURGE_CRON ?? '0 0 2 * * *',
-      batchSize: integer('DOCUMENT_PURGE_BATCH_SIZE', env.DOCUMENT_PURGE_BATCH_SIZE ?? '1000', 1),
+      retentionDays: integer('DOCUMENT_PURGE_RETENTION_DAYS', value('DOCUMENT_PURGE_RETENTION_DAYS'), 0),
+      cron: value('DOCUMENT_PURGE_CRON'),
+      batchSize: integer('DOCUMENT_PURGE_BATCH_SIZE', value('DOCUMENT_PURGE_BATCH_SIZE'), 1),
     },
     deadLetterPurge: {
-      retentionDays: integer('DEAD_LETTER_PURGE_RETENTION_DAYS', env.DEAD_LETTER_PURGE_RETENTION_DAYS ?? '30', 0),
-      cron: env.DEAD_LETTER_PURGE_CRON ?? '0 0 3 * * *',
+      retentionDays: integer('DEAD_LETTER_PURGE_RETENTION_DAYS', value('DEAD_LETTER_PURGE_RETENTION_DAYS'), 0),
+      cron: value('DEAD_LETTER_PURGE_CRON'),
     },
-    queueSizeLogCron: env.QUEUE_SIZE_LOG_CRON ?? '0 0 * * * *',
-    artemisConnectivityCron: '0 0 * * * *',
+    queueSizeLogCron: value('QUEUE_SIZE_LOG_CRON'),
+    artemisConnectivityCron: ARTEMIS_CONNECTIVITY_CRON,
     audit: {
-      enabled: boolean('AUDIT_ENABLED', env.AUDIT_ENABLED ?? 'true'),
-      blockOnFailure: boolean('AUDIT_BLOCK_ON_FAILURE', env.AUDIT_BLOCK_ON_FAILURE ?? 'false'),
-      hosts: [env.ARTEMIS_HOST_PRIMARY ?? 'localhost', env.ARTEMIS_HOST_SECONDARY ?? 'localhost'],
+      enabled: boolean('AUDIT_ENABLED', value('AUDIT_ENABLED')),
+      blockOnFailure: boolean('AUDIT_BLOCK_ON_FAILURE', value('AUDIT_BLOCK_ON_FAILURE')),
+      hosts: [value('ARTEMIS_HOST_PRIMARY'), value('ARTEMIS_HOST_SECONDARY')],
     },
     auth: {
-      mode: oneOf('AUTH_MODE', env.AUTH_MODE ?? 'OBSERVE', AUTH_MODES),
+      mode: oneOf('AUTH_MODE', value('AUTH_MODE'), AUTH_MODES),
       tenantId: authTenantId,
-      audience: env.AUTH_AUDIENCE ?? '',
+      audience: value('AUTH_AUDIENCE'),
       issuer: env.AUTH_ISSUER || `https://login.microsoftonline.com/${authTenantId}/v2.0`,
       jwksUri: env.AUTH_JWKS_URI || `https://login.microsoftonline.com/${authTenantId}/discovery/v2.0/keys`,
       clockSkewSeconds: Math.min(
-        integer('AUTH_CLOCK_SKEW_SECONDS', env.AUTH_CLOCK_SKEW_SECONDS ?? '60', 0),
+        integer('AUTH_CLOCK_SKEW_SECONDS', value('AUTH_CLOCK_SKEW_SECONDS'), 0),
         MAX_CLOCK_SKEW_SECONDS,
       ),
-      jwksCacheTtlSeconds: integer('AUTH_JWKS_CACHE_TTL_SECONDS', env.AUTH_JWKS_CACHE_TTL_SECONDS ?? '600', 1),
+      jwksCacheTtlSeconds: integer('AUTH_JWKS_CACHE_TTL_SECONDS', value('AUTH_JWKS_CACHE_TTL_SECONDS'), 1),
     },
     vault: {
-      enabled: boolean('AZURE_VAULT_ENABLED', env.AZURE_VAULT_ENABLED ?? 'false'),
-      uri: env.AZURE_VAULT_URI ?? '',
-      clientId: env.AZURE_CLIENT_ID ?? '00000000-0000-0000-0000-000000000000',
+      enabled: boolean('AZURE_VAULT_ENABLED', value('AZURE_VAULT_ENABLED')),
+      uri: value('AZURE_VAULT_URI'),
+      clientId: value('AZURE_CLIENT_ID'),
     },
   };
 
