@@ -1,7 +1,10 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compareVersions, flywayChecksum, loadMigrations, migrate } from '../../src/db/migrate.js';
 import { createBareDatabase, createTestDatabase, type TestDatabase } from '../helpers/db.js';
-import { silentLogger } from '../helpers/logging.js';
+import { capturingLogger, silentLogger } from '../helpers/logging.js';
 
 // flyway_schema_history.checksum as written by the Java service's Flyway for each script.
 const FLYWAY_CHECKSUMS: Record<string, number> = {
@@ -134,5 +137,87 @@ describe('migrate like Flyway', () => {
     await expect(migrate(database.pool, 'db/migration', silentLogger())).rejects.toThrow(
       'Detected applied migration not resolved locally: 1.010.5.',
     );
+  });
+});
+
+// Review item 22: a ROLLBACK or unlock that fails after a migration has failed is logged, and the
+// migration's own error is the one thrown.
+describe('a failed migration whose cleanup fails too', () => {
+  let database: TestDatabase;
+  let directory: string;
+  beforeEach(async () => {
+    database = await createBareDatabase();
+    directory = await mkdtemp(path.join(tmpdir(), 'hrds-migrations-'));
+    await writeFile(path.join(directory, 'V1__ok.sql'), 'CREATE TABLE a (id int);\n');
+    await writeFile(path.join(directory, 'V2__bad.sql'), 'CREATE TABLE b (id nosuchtype);\n');
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(directory, { recursive: true, force: true });
+    await database.drop();
+  });
+
+  // The pool hands out its real client, with the given statements made to fail.
+  function failing(...statements: string[]): () => boolean {
+    const connect = database.pool.connect.bind(database.pool);
+    let destroyed = false;
+    const connectFailing = async () => {
+      const client = await connect();
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- put back on the same client below
+      const original = client.query;
+      const query = client.query.bind(client) as (text: string, values?: unknown[]) => Promise<unknown>;
+      const release = client.release.bind(client);
+      const failed = (text: string) => statements.find((statement) => text.startsWith(statement));
+      Object.assign(client, {
+        query: (text: string, values?: unknown[]) => {
+          const statement = failed(text);
+          return statement ? Promise.reject(new Error(`${statement} failed: connection lost`)) : query(text, values);
+        },
+        // Back to the real query() before the pool hands the client out again.
+        release: (err?: Error | boolean) => {
+          destroyed = Boolean(err);
+          Object.assign(client, { query: original });
+          release(err);
+        },
+      });
+      return client;
+    };
+    vi.spyOn(database.pool, 'connect').mockImplementationOnce(() => connectFailing() as never);
+    return () => destroyed;
+  }
+
+  it('throws the migration error when the ROLLBACK fails, and logs the ROLLBACK failure', async () => {
+    failing('ROLLBACK');
+    const { logger, lines } = capturingLogger();
+    const error = (await migrate(database.pool, directory, logger).catch((err: unknown) => err)) as Error;
+    expect(error).toMatchObject({ message: 'Migration V2__bad.sql failed' });
+    expect((error.cause as Error).message).toContain('type "nosuchtype" does not exist');
+    expect(lines().find((line) => line.level === 'ERROR')).toMatchObject({
+      message: 'Rollback of migration V2__bad.sql failed',
+      err: { message: 'ROLLBACK failed: connection lost' },
+    });
+  });
+
+  it('throws the migration error when the unlock fails too, and closes the connection', async () => {
+    const destroyed = failing('ROLLBACK', 'SELECT pg_advisory_unlock');
+    const { logger, lines } = capturingLogger();
+    await expect(migrate(database.pool, directory, logger)).rejects.toThrow('Migration V2__bad.sql failed');
+    expect(
+      lines()
+        .filter((line) => line.level === 'ERROR')
+        .map((line) => line.message),
+    ).toEqual([
+      'Rollback of migration V2__bad.sql failed',
+      'Could not release the migration lock; closing the connection',
+    ]);
+    expect(destroyed()).toBe(true);
+  });
+
+  it('pools the connection again after a clean failure', async () => {
+    const destroyed = failing();
+    await expect(migrate(database.pool, directory, silentLogger())).rejects.toThrow('Migration V2__bad.sql failed');
+    expect(destroyed()).toBe(false);
+    const { rows } = await database.pool.query<{ version: string }>('SELECT version FROM flyway_schema_history');
+    expect(rows.map((row) => row.version)).toEqual(['1']);
   });
 });

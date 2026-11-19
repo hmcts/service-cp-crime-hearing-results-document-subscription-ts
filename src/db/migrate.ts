@@ -69,6 +69,8 @@ export function compareVersions(a: string, b: string): number {
 export async function migrate(pool: Pool, directory: string, log: Logger): Promise<number> {
   const migrations = await loadMigrations(directory);
   const client = await pool.connect();
+  // Set when the connection can no longer be trusted, so that it is closed rather than pooled.
+  let broken: Error | undefined;
   try {
     // Serialises concurrent pods starting at once, as Flyway does.
     await client.query('SELECT pg_advisory_lock($1)', [ADVISORY_LOCK_KEY]);
@@ -91,7 +93,7 @@ export async function migrate(pool: Pool, directory: string, log: Logger): Promi
       for (const migration of migrations) {
         if (applied.has(migration.version)) continue;
         installedRank += 1;
-        await apply(client, migration, installedRank);
+        await apply(client, migration, installedRank, log);
         log.info(`Migrating schema to version "${migration.version} - ${migration.description}"`);
         count += 1;
       }
@@ -102,10 +104,15 @@ export async function migrate(pool: Pool, directory: string, log: Logger): Promi
       );
       return count;
     } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [ADVISORY_LOCK_KEY]);
+      // A failed unlock must not hide why the migrations failed. The connection is then closed,
+      // which releases the session's lock.
+      await client.query('SELECT pg_advisory_unlock($1)', [ADVISORY_LOCK_KEY]).catch((err: unknown) => {
+        broken = err instanceof Error ? err : new Error(String(err));
+        log.error({ err }, 'Could not release the migration lock; closing the connection');
+      });
     }
   } finally {
-    client.release();
+    client.release(broken);
   }
 }
 
@@ -213,7 +220,7 @@ function validate(migrations: Migration[], applied: Map<string, AppliedMigration
   }
 }
 
-async function apply(client: PoolClient, migration: Migration, installedRank: number): Promise<void> {
+async function apply(client: PoolClient, migration: Migration, installedRank: number, log: Logger): Promise<void> {
   const started = Date.now();
   await client.query('BEGIN');
   try {
@@ -233,7 +240,11 @@ async function apply(client: PoolClient, migration: Migration, installedRank: nu
     );
     await client.query('COMMIT');
   } catch (err) {
-    await client.query('ROLLBACK');
+    // If the ROLLBACK fails too (the connection is gone, say), it is logged and the migration's own
+    // error is still the one thrown.
+    await client.query('ROLLBACK').catch((rollbackErr: unknown) => {
+      log.error({ err: rollbackErr }, `Rollback of migration ${migration.script} failed`);
+    });
     throw new Error(`Migration ${migration.script} failed`, { cause: err });
   }
 }
