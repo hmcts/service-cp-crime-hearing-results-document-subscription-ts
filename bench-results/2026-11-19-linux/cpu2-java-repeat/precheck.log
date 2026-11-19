@@ -1,0 +1,28 @@
+== 2026-11-19T15:36:56Z java-fixed health: outside load 0.77 (clear); 15:36:56 up 2 days,  1:41,  1 user,  load average: 6.69, 13.91, 14.79
+   top outside: (process list omitted)
+== 2026-11-19T15:36:56Z java-fixed health:  15:36:56 up 2 days,  1:41,  1 user,  load average: 6.69, 13.91, 14.79
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+   during java-fixed health-r1: outside load 0.64 over 28 s (ok); (process list omitted)
+   during java-fixed health-r2: outside load 0.60 over 28 s (ok); (process list omitted)
+   during java-fixed health-r3: outside load 0.68 over 28 s (ok); (process list omitted)
+== 2026-11-19T15:39:09Z java-fixed event-types: outside load 0.80 (clear); 15:39:09 up 2 days,  1:43,  1 user,  load average: 22.20, 18.58, 16.46
+   top outside: (process list omitted)
+== 2026-11-19T15:39:09Z java-fixed event-types:  15:39:09 up 2 days,  1:43,  1 user,  load average: 22.20, 18.58, 16.46
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+   during java-fixed event-types-r1: outside load 0.63 over 28 s (ok); (process list omitted)
+   during java-fixed event-types-r2: outside load 0.61 over 28 s (ok); (process list omitted)
+   during java-fixed event-types-r3: outside load 0.59 over 28 s (ok); (process list omitted)
+== 2026-11-19T15:41:23Z java-fixed get-subscription: outside load 0.74 (clear); 15:41:23 up 2 days,  1:46,  1 user,  load average: 15.68, 17.61, 16.41
+   top outside: (process list omitted)
+== 2026-11-19T15:41:23Z java-fixed get-subscription:  15:41:23 up 2 days,  1:46,  1 user,  load average: 15.68, 17.61, 16.41
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+   during java-fixed get-subscription-r1: outside load 0.65 over 28 s (ok); (process list omitted)
+   during java-fixed get-subscription-r2: outside load 0.57 over 28 s (ok); (process list omitted)
+   during java-fixed get-subscription-r3: outside load 0.59 over 28 s (ok); (process list omitted)
+== 2026-11-19T15:43:37Z java-fixed create: outside load 0.75 (clear); 15:43:37 up 2 days,  1:48,  1 user,  load average: 15.73, 17.68, 16.65
+   top outside: (process list omitted)
+== 2026-11-19T15:43:37Z java-fixed create:  15:43:37 up 2 days,  1:48,  1 user,  load average: 15.73, 17.68, 16.65
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+   during java-fixed create-r1: outside load 0.63 over 28 s (ok); (process list omitted)
+   during java-fixed create-r2: outside load 0.68 over 28 s (ok); (process list omitted)
+   during java-fixed create-r3: outside load 0.58 over 28 s (ok); (process list omitted)

@@ -1,0 +1,16 @@
+== 2026-11-18T19:24:56Z java-fixed health:  19:24:56 up 1 day,  5:29,  1 user,  load average: 2.31, 2.75, 5.51
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+== 2026-11-18T19:26:58Z java-fixed event-types:  19:26:58 up 1 day,  5:31,  1 user,  load average: 21.25, 10.21, 7.93
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+== 2026-11-18T19:29:02Z java-fixed get-subscription:  19:29:02 up 1 day,  5:33,  1 user,  load average: 14.89, 11.45, 8.67
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+== 2026-11-18T19:31:05Z java-fixed create:  19:31:05 up 1 day,  5:35,  1 user,  load average: 18.63, 14.59, 10.20
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+== 2026-11-18T19:36:10Z ts health:  19:36:10 up 1 day,  5:40,  1 user,  load average: 1.40, 8.60, 9.14
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+== 2026-11-18T19:38:12Z ts event-types:  19:38:12 up 1 day,  5:42,  1 user,  load average: 2.51, 6.59, 8.33
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+== 2026-11-18T19:40:16Z ts get-subscription:  19:40:16 up 1 day,  5:45,  1 user,  load average: 3.20, 5.55, 7.74
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+== 2026-11-18T19:42:20Z ts create:  19:42:20 up 1 day,  5:47,  1 user,  load average: 4.58, 5.23, 7.34
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 

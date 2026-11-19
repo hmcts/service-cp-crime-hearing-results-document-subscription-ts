@@ -1,0 +1,27 @@
+java-fixed,health,2106,18.85,49.18,98.98,0,0,360.1,360.2,360.2
+java-fixed,health,3248,12.13,36.73,83.43,0,0,361.8,362.0,362.0
+java-fixed,health,4862,8.1,27.21,58.74,0,0,364.9,365.0,365.0
+java-fixed,event-types,666,36.3,278.05,490.88,0,0,400.1,400.3,400.7
+java-fixed,event-types,854,29.73,207.61,371.92,0,0,416.7,416.7,417.1
+java-fixed,event-types,1031,25.01,174.19,306.4,0,0,422.8,423.1,423.5
+java-fixed,get-subscription,955,39.58,156.73,286.79,0,0,447.0,447.2,447.3
+java-fixed,get-subscription,1183,24.76,142.7,256.13,0,0,456.7,456.8,456.9
+java-fixed,get-subscription,1537,15.61,119.02,211.33,0,0,457.4,457.5,457.5
+java-fixed,create,427,110.92,194.85,303.39,0,0,471.4,471.2,471.6
+java-fixed,create,485,97.88,173.85,267.48,0,0,468.8,468.8,471.6
+java-fixed,create,564,83.62,150.43,235.66,0,0,469.5,469.5,471.6
+Results in bench-results/2026-11-19-linux/cpu1-java-repeat
+java-fixed,health,7067,5.8,17.62,39.07,0,0,369.3,369.5,369.5
+java-fixed,health,11610,3.43,11.82,27.15,0,0,370.0,370.2,370.2
+java-fixed,health,11527,3.49,11.79,27.93,0,0,370.7,370.8,370.9
+java-fixed,event-types,1685,14.49,108.72,194.86,0,0,419.5,419.4,419.8
+java-fixed,event-types,2826,8.54,64.25,119.16,0,0,432.2,432.3,432.6
+java-fixed,event-types,2957,8.05,58.83,108.03,0,0,447.3,447.2,447.9
+java-fixed,get-subscription,2752,9.43,58.89,108.58,0,0,475.5,475.8,476.0
+java-fixed,get-subscription,2849,8.8,55.64,100.76,0,0,475.5,475.7,476.0
+java-fixed,get-subscription,2847,8.95,55.7,101.03,0,0,475.6,475.7,476.0
+java-fixed,create,1174,33.45,102.44,245.44,0,0,499.1,499.1,499.3
+java-fixed,create,1435,31.46,55.92,87.28,0,0,499.2,499.3,499.4
+java-fixed,create,1440,31.44,55.79,84.32,0,0,499.1,499.4,499.5
+Results in bench-results/2026-11-19-linux/cpu2-java-repeat
+MEDIUM-REPEAT-DONE

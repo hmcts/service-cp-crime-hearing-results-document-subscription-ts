@@ -1,0 +1,14 @@
+== 2026-11-19T16:15:34Z java-fixed event-types: outside load 1.26 (clear); 16:15:34 up 2 days,  2:20,  1 user,  load average: 2.69, 2.23, 4.17
+   top outside: (process list omitted)
+== 2026-11-19T16:15:34Z java-fixed event-types:  16:15:34 up 2 days,  2:20,  1 user,  load average: 2.69, 2.23, 4.17
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+   during java-fixed event-types-r1: outside load 1.26 over 28 s (ok); (process list omitted)
+   during java-fixed event-types-r2: outside load 1.63 over 28 s (ok); (process list omitted)
+   during java-fixed event-types-r3: outside load 1.45 over 28 s (ok); (process list omitted)
+== 2026-11-19T16:20:17Z java-fixed create: outside load 1.19 (clear); 16:20:17 up 2 days,  2:25,  1 user,  load average: 14.22, 11.36, 7.71
+   top outside: (process list omitted)
+== 2026-11-19T16:20:17Z java-fixed create:  16:20:17 up 2 days,  2:25,  1 user,  load average: 14.22, 11.36, 7.71
+bench-app caseman-oracle hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-wiremock unrelated-db 
+   during java-fixed create-r1: outside load 1.21 over 28 s (ok); (process list omitted)
+   during java-fixed create-r2: outside load 1.29 over 28 s (ok); (process list omitted)
+   during java-fixed create-r3: outside load 1.29 over 28 s (ok); (process list omitted)

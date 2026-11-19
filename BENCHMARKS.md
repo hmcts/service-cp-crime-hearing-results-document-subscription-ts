@@ -1,5 +1,164 @@
 # Java vs TypeScript benchmarks
 
+## Current figures: 2026-11-19, Linux
+
+Run with `scripts/benchmark.sh` and `scripts/doc-memory/docmem.py`. Raw results, the exact commands and the load
+record are in [`bench-results/2026-11-19-linux`](bench-results/2026-11-19-linux/README.md).
+
+- **TS:** `hrds-ts:latest` at 981da15 (Node 22.23.5).
+- **Java:** `hrds-java:fixed`, c8b083f plus [`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch)
+  (OpenJDK 25).
+- **Machine:** Linux amd64 workstation (6 cores, 12 threads), 62 GiB, Linux 7.0, Docker 29, cgroup v2, with a desktop in
+  use.
+- **Pinning:** the service is pinned to its own cores (`--cpuset-cpus 4`, or `4,5`, as well as `--cpus 1` or `2`,
+  `--memory 1g`, with the hyperthread siblings left idle). wrk runs on 2,3,8,9 (3 threads, 50 connections, 30 s
+  measured), and Postgres, Artemis and WireMock run on 1,7.
+- **Repetitions:** each scenario has one warm-up, then 3 measured runs on the same container. A scenario that
+  spread by more than 10% was repeated.
+- **Load check:** run before every scenario. No scenario had to be skipped for outside load.
+- **Errors:** every request in every run returned 2xx, with no socket errors and no out-of-memory kills.
+
+Java is reported with a 180 s warm-up, because after 30 s its JIT is still compiling. With a 30 s warm-up, each of
+its repetitions was faster than the last.
+
+### Footprint
+
+| | Java | TS | Java / TS |
+|---|---|---|---|
+| Start-up to first healthy response, 1 CPU (median of 5) | 22.8 s | 1.66 s | 13.7× |
+| Start-up, 2 CPUs | 12.5 s | 1.53 s | 8.1× |
+| Memory at rest, 5 s after healthy (memory.current less inactive file, median of 5) | 303–309 MiB | 53 MiB | 5.8× |
+| Peak under HTTP load, `memory.peak`, 1 CPU | 523 MiB | 75 MiB | 7.0× |
+| Peak under HTTP load, `memory.peak`, 2 CPUs | 610 MiB | 79 MiB | 7.7× |
+
+### Throughput and latency (median of the repetitions)
+
+| Scenario | CPU | Java req/s | TS req/s | TS / Java | Java p99 | TS p99 |
+|---|---|---|---|---|---|---|
+| `GET /actuator/health` | 1 | 5,705 (5,624–5,784) | 7,477 (7,407–7,619) | 1.31 | 63.9 ms | 8.0 ms |
+| | 2 | 11,571 (11,487–11,618) | 7,573 (7,527–7,698) | 0.65 | 27.6 ms | 9.4 ms |
+| `GET /event-types` | 1 | **unstable**: 1,594 (1,034–1,789; 6 runs) | 1,710 (1,706–1,719) | 1.07 | 220 ms | 76.5 ms |
+| | 2 | 2,899 (2,872–2,901) | 1,755 (1,748–1,783) | 0.61 | 112 ms | 49.3 ms |
+| `GET /client-subscriptions/{id}` | 1 | 1,528 (1,514–1,538) | 1,218 (1,214–1,226) | 0.80 | 216 ms | 90.0 ms |
+| | 2 | 2,759 (2,759–2,769) | 1,242 (1,229–1,245) | 0.45 | 102 ms | 61.7 ms |
+| `POST /client-subscriptions` | 1 | **unstable**: 640 (573–850; 6 runs) | 631 (627–636) | 0.99 | 199 ms | 126 ms |
+| | 2 | 1,350 (1,264–1,358) | 648 (648–656) | 0.48 | 95.6 ms | 103 ms |
+
+**Unstable at 1 CPU.** Java at 1 CPU is unstable on event-types and create, even after a 180 s warm-up. The first
+run of 3 spread by 10.1% and 14.6%. The repeat run (which ran only those two scenarios) spread by 46% and 42%:
+
+| Scenario | Repetitions |
+|---|---|
+| event-types | 1,748, 1,789, 1,612, then 1,034, 1,180, 1,577 |
+| create | 702, 616, 612, then 573, 665, 850 |
+
+The medians above are of all six. They are not a stable figure, and neither run is preferred.
+
+**Java with the 30 s warm-up** (the earlier method; two runs of 3 each, all six values in the raw data):
+
+| CPU | health | event-types | get-subscription | create |
+|---|---|---|---|---|
+| 1 | 3,011 (2,017–4,862) | 850 (666–1,031) | 1,181 (871–1,558) | 478 (419–598) |
+| 2 | 11,568 (7,067–11,763) | 2,892 (1,685–3,109) | 2,775 (2,362–2,849) | 1,404 (1,034–1,440) |
+
+At 1 CPU, every one of these spread by 37% to 94%, rising with each repetition. At 2 CPUs, the first repetition of
+each run is slow and the later ones level off.
+
+### Document-download memory (review F03)
+
+**Method:**
+- **Service:** each case uses a fresh container, 2 CPUs on cores 4,5, `--memory 2g`, warmed with three unthrottled
+  downloads, then left idle for 10 s.
+- **Clients:** N curl clients on cores 2,3,8,9 each download the same Material PDF at once, throttled to 2 MiB/s
+  (`--limit-rate 2M`).
+- **Material:** WireMock answers the content request with the blob URL. `bench-blob` serves the PDF either with a
+  Content-Length ("declared") or chunked.
+- **Measure:** the figure is memory above idle. "Current" is the highest `memory.current` sampled every 50 ms, and
+  "peak" is `memory.peak`. Each value is the median of 3 repetitions, with the range in brackets.
+- **Result:** all downloads were complete and returned 200. There were no out-of-memory kills.
+
+| Case | Java current | Java peak | TS current | TS peak |
+|---|---|---|---|---|
+| 1 MiB, declared, 10 clients | 8.9 (7.6–9.7) | 8.9 (7.6–10.2) | 18.5 (18.1–18.8) | 35.5¹ |
+| 10 MiB, declared, 10 clients | 178 (175–186) | 178 (176–187) | 70.3 (69.4–70.7) | 71.4 (69.8–71.9) |
+| 10 MiB, declared, 25 clients | 444 (436–452) | 445 (437–452) | 94.8 (85.1–103) | 98.6 (85.6–104) |
+| 10 MiB, chunked, 10 clients | 177 (160–191) | 178 (160–191) | 172 (159–210) | 191 (160–211) |
+| 10 MiB, chunked, 25 clients | 439 (430–439) | 440 (431–440) | 465 (464–494) | 466 (465–494) |
+| 25 MiB, declared, 10 clients | 376 (375–379) | 377 (376–380) | 66.5 (61.0–69.9) | 67.6 (61.9–70.4) |
+
+All figures are MiB above idle. Idle after warm-up was 367–419 MiB for Java and 45–63 MiB for TS.
+
+¹ This TS `memory.peak` was set during start-up and warm-up (81 MiB), not by the download, so the "current"
+figure is the one to use.
+
+**Java** holds every document in a `byte[]`, so it needs about 1.7–1.8× the document size per concurrent download,
+declared or chunked. **TS** streams a declared document: 10 to 25 concurrent 10 MiB downloads add 70–100 MiB, and a
+25 MiB document adds no more than a 10 MiB one. A chunked document is read whole first, so that the response
+carries a Content-Length as Java's does, and then it costs about as much as Java (about 1.9× the document per
+download).
+
+### Sizing
+
+- **Request** is the steady figure plus 25%. The steady figure is `memory.peak` under the HTTP scenarios at 2 CPUs.
+- **Limit** is the combined peak plus 25%. The combined peak is that steady figure plus the largest download
+  increase measured: 25 concurrent 10 MiB documents.
+
+| | Steady | Worst download increase | Combined peak | Request | Limit |
+|---|---|---|---|---|---|
+| Java | 610 MiB | +452 MiB (10 MiB × 25, declared) | 1,062 MiB | **768 Mi** | **1,344 Mi** (1.3 Gi) |
+| TS | 79 MiB | +494 MiB (10 MiB × 25, chunked) | 573 MiB | **100 Mi** | **720 Mi** |
+
+These limits cover 25 concurrent 10 MiB downloads, or 10 concurrent 25 MiB downloads. Larger documents or more
+concurrent clients need more, roughly in proportion:
+- **Java:** about 1.8× the document size per download.
+- **TS:** the same for chunked documents. For declared documents it is far less.
+
+If Material always sends a Content-Length, TS's worst case is about 100 MiB, and a limit of about 230 Mi would do.
+`MATERIAL_DOCUMENT_MAX_BYTES` caps a document in TS.
+
+### What this shows
+
+- **Footprint.** TS starts 8–14× faster and uses about a sixth of Java's memory at rest. It uses about a seventh
+  at peak under HTTP load.
+- **1 CPU.** With a 180 s warm-up:
+  - TS leads on health (1.3×).
+  - The two are level on event-types and create, where Java is unstable.
+  - Java leads on the subscription read (1.25×).
+
+  With the old 30 s warm-up, TS led on everything. TS's p99 is 1.6–8× lower in every scenario.
+- **2 CPUs.** Java has 1.5–2.2× TS's throughput. Node runs the application on one thread, so TS gains almost
+  nothing from the second CPU (1–3%), while Java roughly doubles. On create, Java's p99 at 2 CPUs (96 ms) is now
+  slightly below TS's (103 ms); elsewhere TS's is lower.
+- **Downloads.** TS streams declared downloads, so it needs far less memory than Java for them. Chunked downloads
+  cost both services about the same.
+
+### Against the earlier Mac figures (below)
+
+- **Absolute figures:** every rate here is lower than on the Mac. For example, TS health is 7.5k here against
+  24.8k, and Java's at 2 CPUs is 11.6k against 28.1k. Start-up is slower too: Java 12.5 s against 4.9 s, and TS
+  1.5 s against 0.6 s. That reflects this CPU, which runs at 3.6 GHz under the `powersave` governor, against Apple
+  Silicon. Compare ratios, not absolute figures.
+- **1 CPU:** TS's lead is smaller here. On the Mac it led everywhere by 1.4–2.8×. Here it leads 1.3× on health, is
+  level on event-types and create, and is behind on the subscription read once Java has had 180 s to warm up.
+- **2 CPUs:** Java's lead is larger here: 1.5–2.2×, against 1.1–1.6× on the Mac.
+- **Memory:** Java at rest is lower (303 MiB against 376), and TS's is the same (53 against 52). Peaks are similar.
+- **New:** the document-download figures and the sizing are new in this run.
+
+### Limits
+
+- **Machine:** one machine with a desktop in use. The load check gates on outside load of 2 cores or less. Results
+  stand only when the repetitions' spread is 10% or less, and the two unstable Java cases are marked.
+- **Stack:** local, with latency far below Azure's. Authentication was off (`AUTH_MODE=OFF`). Queue throughput is
+  not measured, because the Service Bus emulator cannot carry it.
+
+### Reproducing
+
+See `bench-results/2026-11-19-linux/README.md` for the exact commands and pinning.
+
+## Earlier figures: 2026-10-27, Mac arm64 (superseded)
+
+These are kept for comparison only. They were measured on an earlier build and do not reflect the code above.
+
 Run on 2026-10-27 with `scripts/benchmark.sh`. The figures are in `bench-results/20261027-cpu{1,2}`.
 
 **These figures are for an earlier build.** They were measured on the code of the first commit
@@ -11,8 +170,7 @@ Java's UUID rules (every audited request); path ids are parsed with Java's UUID 
 timestamps are read as text (`GET /client-subscriptions/{id}`). The effect is probably small but
 has not been measured. None of the four scenarios downloads a document, so the memory figures do
 not include downloads (streamed by the port since the companion review; Java holds each one in a
-`byte[]`), and should not be used alone to size a pod. A re-run of the four scenarios on Linux,
-with the current TS build and the final Java fix, is pending.
+`byte[]`), and should not be used alone to size a pod. The re-run on Linux, with the current TS build and the final Java fix, is above.
 They compare three images on the same local stack (`stack/up.sh`: Postgres, the Service Bus
 emulator, WireMock for Material and callbacks, Artemis for audit):
 
@@ -40,9 +198,9 @@ then 30 s measured. Startup and idle memory are medians of 5 starts after one un
 runs the migrations. Every request in every run returned 2xx, with no socket errors, and no container
 was killed (`containers.log`).
 
-## Results
+### Results
 
-### Footprint
+#### Footprint
 
 | | Java original | Java fixed | TS |
 |---|---|---|---|
@@ -53,7 +211,7 @@ was killed (`containers.log`).
 | Peak memory under load, 2 CPU | 624 MiB | 625 MiB | 73 MiB |
 | Image size | 206 MB | 206 MB | 75 MB |
 
-### Throughput and latency
+#### Throughput and latency
 
 | Scenario | Impl | CPU | req/s | p50 | p90 | p99 |
 |---|---|---|---|---|---|---|
@@ -84,7 +242,7 @@ was killed (`containers.log`).
 
 Every request also sends REQUEST and RESPONSE audit messages to Artemis, in both services.
 
-### Queue path, low volume
+#### Queue path, low volume
 
 `scripts/queue-flow-check.ts` posts one event at a time to `POST /notifications` and times it to the
 last of the subscribers' callbacks, from WireMock's own timestamps. The path is the inbound queue,
@@ -106,7 +264,7 @@ measured 41–44 ms on the same stack, so the slowdown is in the local stack (mo
 emulator), not the changes. Absolute times here depend on the emulator; compare only runs made
 together.
 
-### Queue throughput: not measured
+#### Queue throughput: not measured
 
 The Service Bus emulator cannot carry a throughput test. Sending with the SDK directly, with no
 service involved (`scripts/sb-emulator-probe.ts`), it managed 29–55 messages a second at 1, 10 and
@@ -115,7 +273,7 @@ at every level. Any queue load test against it measures the emulator. `scripts/b
 the scenarios (`QUEUE_LOAD=true`: a drain test and `POST /notifications` under wrk) for a run
 against a real Service Bus namespace.
 
-## What this shows
+### What this shows
 
 - **Footprint.** TS starts in 0.6 s against 4.7–8.6 s for Java, and uses a seventh of the memory at
   rest and an eighth under load. Java's startup halves with a second CPU; TS's does not change,
@@ -136,7 +294,7 @@ against a real Service Bus namespace.
   queue path is 6 ms slower at the median, within the spread of 10 samples. Their benefit is under
   load (no port exhaustion, no sender per message), which the emulator cannot show.
 
-## 512 MiB is not enough for Java
+### 512 MiB is not enough for Java
 
 The first run used `--memory 512m`, the limit used for the small comparison. The Java original
 container stopped during the `/event-types` load at both 1 and 2 CPUs: memory reached 511.6 MiB, after
@@ -147,7 +305,7 @@ at 559–625 MiB, so it needs more than 512 MiB under this load, while TS stays 
 The first run is kept in `bench-results/failed-512m/`. The script now records each container's end
 state, including any out-of-memory kill, in `containers.log`.
 
-## Limits
+### Limits
 
 - One machine (Mac arm64, Colima with 8 CPUs, the amd64 Service Bus emulator under Rosetta), one
   run per configuration. Differences of under 10% between runs are noise.
@@ -157,7 +315,7 @@ state, including any out-of-memory kill, in `containers.log`.
 - Queue throughput needs a real Service Bus namespace (above).
 - Neither service has had its JVM, pool or Node settings tuned; both use their defaults.
 
-## Reproducing
+### Reproducing
 
 ```sh
 stack/up.sh
