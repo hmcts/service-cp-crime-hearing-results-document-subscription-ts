@@ -1,0 +1,4 @@
+ts-idiomatic chunked 25m c10 r1
+ts-idiomatic chunked 25m c10 r2
+ts-idiomatic chunked 25m c10 r3
+ts-idiomatic declared 10m c10 r1

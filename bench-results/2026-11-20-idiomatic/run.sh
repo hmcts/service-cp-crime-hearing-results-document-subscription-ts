@@ -5,11 +5,11 @@
 # it back afterwards, and records the kernel's power-management log lines before and
 # after each phase.
 #
-#   bench-results/2026-11-20-idiomatic/run.sh throughput|repeat|java|docmem
+#   bench-results/2026-11-20-idiomatic/run.sh throughput|repeat|java|docmem|docmem-repeat
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 R=bench-results/2026-11-20-idiomatic
-PHASE=${1:?throughput, repeat, java or docmem}
+PHASE=${1:?throughput, repeat, java, docmem or docmem-repeat}
 
 systemd-inhibit --what=sleep:idle --who=idiomatic-bench --why="idiomatic benchmarks" sleep 6h &
 INHIBIT=$!
@@ -54,7 +54,7 @@ case $PHASE in
     CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 WARMUP=180 IMPLS=$J OUT=$R/cpu2-java-warmup180 scripts/benchmark.sh
     suspend_check java-cpu2 60
     ;;
-  docmem)
+  docmem | docmem-repeat)
     # bench-blob serves the PDFs (scripts/doc-memory/mkpdf.py, padded to docmem.py's byte sizes).
     PDFS=${PDFS:?set PDFS to a folder of test PDFs}
     docker rm -f bench-blob >/dev/null 2>&1 || true
@@ -63,10 +63,18 @@ case $PHASE in
     scripts/doc-memory/register-stubs.sh
     suspend_check docmem-start
     common=(--cpus 2 --cpuset 4,5 --client-cpuset 2,3,8,9 --mem 2g --reps 3 --rate 2M)
-    scripts/doc-memory/docmem.py $R/doc-memory ts-idiomatic hrds-ts:idiomatic "${common[@]}" \
-      --modes declared,chunked --sizes 10 --conc 10,25
-    scripts/doc-memory/docmem.py $R/doc-memory ts-idiomatic hrds-ts:idiomatic "${common[@]}" \
-      --modes declared,chunked --sizes 1,25 --conc 10
+    if [ "$PHASE" = docmem ]; then
+      scripts/doc-memory/docmem.py $R/doc-memory ts-idiomatic hrds-ts:idiomatic "${common[@]}" \
+        --modes declared,chunked --sizes 10 --conc 10,25
+      scripts/doc-memory/docmem.py $R/doc-memory ts-idiomatic hrds-ts:idiomatic "${common[@]}" \
+        --modes declared,chunked --sizes 1,25 --conc 10
+    else
+      # The cases the load check skipped (doc-memory/skipped.txt), appended to the same docmem.csv.
+      scripts/doc-memory/docmem.py $R/doc-memory ts-idiomatic hrds-ts:idiomatic "${common[@]}" \
+        --modes chunked --sizes 25 --conc 10
+      scripts/doc-memory/docmem.py $R/doc-memory ts-idiomatic hrds-ts:idiomatic --cpus 2 --cpuset 4,5 \
+        --client-cpuset 2,3,8,9 --mem 2g --reps 1 --rate 2M --modes declared --sizes 10 --conc 10
+    fi
     suspend_check docmem 120
     docker rm -f bench-blob >/dev/null
     ;;

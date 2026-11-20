@@ -63,7 +63,36 @@ Five of the eight are above 5%, all in the same direction: the machine ran 3–7
 was therefore measured again in this session, and the tables in IDIOMATIC.md use today's Java. Java
 also moved: at 1 CPU it was stable this time (spread ≤ 3%, against 10–46% on 2026-11-19).
 
-<!-- RESULTS -->
+## Results
+
+Medians of 3 repetitions (6 for the 1-CPU create, `cpu1` plus `cpu1-create-repeat`), from
+`summarise.py`. Full tables with ratios in IDIOMATIC.md.
+
+| | CPU | Java | Parity TS | Idiomatic TS |
+|---|---|---|---|---|
+| Start-up (median of 5) | 1 | 21.43 s | 1.67 s | 1.80 s |
+| | 2 | 11.99 s | 1.51 s | 1.73 s |
+| At rest | 1 | 299.7 MiB | 52.7 MiB | 59.7 MiB |
+| | 2 | 304.0 MiB | 53.3 MiB | 60.2 MiB |
+| `memory.peak` under load | 1 | 542.5 MiB | 75.6 MiB | 101.4 MiB |
+| | 2 | 625.3 MiB | 79.9 MiB | 108.2 MiB |
+| health req/s | 1 | 6,308 (2.6%) | 7,906 (7.5%) | 7,960 (2.1%) |
+| | 2 | 12,401 (8.6%) | 7,886 (5.2%) | 8,140 (4.2%) |
+| event-types | 1 | 1,916 (0.8%) | 1,769 (6.5%) | 2,147 (0.5%) |
+| | 2 | 3,206 (4.6%) | 1,846 (1.6%) | 2,127 (2.3%) |
+| get-subscription | 1 | 1,745 (1.6%) | 1,252 (1.6%) | 1,769 (0.8%) |
+| | 2 | 3,131 (1.1%) | 1,324 (2.2%) | 1,767 (0.6%) |
+| create | 1 | 947 (0.5%) | 663 (6 runs: 586–687) | 753 (6 runs: 382–762) |
+| | 2 | 1,442 (4.6%) | 685 (0.4%) | 778 (0.8%) |
+
+Spread in brackets. The 1-CPU create spread by 50.6% (idiomatic) in `cpu1` and was repeated: both TS
+images had a slow first repetition in both runs (382 and 679 for the variant, 586 in the repeat for the
+parity port); all six values are in the medians.
+
+Doc-memory (`doc-memory/`, the variant only; parity and Java from 2026-11-19): see IDIOMATIC.md. The
+load check skipped the 25 MiB chunked case and one repetition of the 10 MiB declared 10-client case,
+twice (`skipped-first-pass.txt`, `skipped.txt`).
+
 
 ## Files
 

@@ -8,7 +8,16 @@ byte: the third review's parity-breaking items applied, and the other Java-mimic
 Measured on 2026-11-20 on the Linux machine of the 2026-11-19 run. Raw results, commands and the load
 record: [`bench-results/2026-11-20-idiomatic`](bench-results/2026-11-20-idiomatic/README.md).
 
-<!-- SUMMARY -->
+**In short.** 521 fewer lines of production code (2,994 against 3,515; Java 3,060), 285 tests
+passing with 94.6% line coverage, and real responses validated against the OpenAPI spec. Against the
+Java service, 12 of 55 parity requests are now identical, every difference is an error body, a status
+code (3), field order or a header, and all 56 audit messages still match. 22 of 31 edge inputs are
+accepted or refused differently (strict UUIDs and timestamps, no type coercion, ajv-formats email).
+On the same machine and session the variant serves 1–41% more requests per second than the parity
+port (21% on `/event-types`, 41% on a subscription read at 1 CPU), starts 0.1–0.2 s slower and uses
+7 MiB more at rest; Java at 2 CPUs still has 1.5–1.9× its throughput. Streaming chunked documents
+cuts 25 concurrent 10 MiB chunked downloads from 510 MiB to 166 MiB. The KQL dashboards need
+rewriting before it is deployed (mapping below).
 
 ## What changed, item by item
 
@@ -20,7 +29,7 @@ Review item numbers are those of the third review (CODE-COMPARISON.md, "What par
 | 6 | `time.ts` (269 lines, Jackson's `InstantDeserializer`) is gone. `timestamp` is RFC 3339 `format: date-time` (offset required, real calendar dates); it is normalised with `Date` to UTC, ISO-8601 with milliseconds, and queued and sent to subscribers in that form. Stored `timestamp` columns are read as UTC `Date`s, so responses carry milliseconds | `modules/notifications/routes.ts`, `platform/db/database.ts` |
 | 7 | `uuid.ts` (Java's `UUID.fromString`) is gone. Path ids and body ids are `format: uuid`, overridden in Ajv to RFC 4122's 8-4-4-4-12 hexadecimal form (ajv-formats' own also accepts `urn:uuid:`). `X-Correlation-Id` is checked by the same rule in the tracing hook, before the auth and audit hooks, so the request context only ever holds a canonical lower-case UUID; an invalid one is 400, an empty one counts as absent | `platform/http/tracing.ts`, `app.ts` (`AJV_OPTIONS`) |
 | 5, 16 | The Java exception names (`JavaException`, `statusError`, `illegalArgument`, `javaLogLine`) are gone. `AppError` subclasses carry the status and code: `BadRequestError` 400 `invalid_request`, `ForbiddenError` 403 `forbidden`, `NotFoundError` 404 `not_found`, `ConflictError` 409 `conflict`, `NotImplementedError` 501, `BadGatewayError` 502 `bad_gateway`, `InternalError` 500. Every 500 answers `{ "error": "internal_error", "message": "Internal server error" }`; the detail is logged only. Material's answers are never passed on: its 404 is `404 Document content not found`, any other failure `502 Could not fetch the document from Material` | `platform/errors.ts`, `platform/http/error-handler.ts`, `modules/documents/service.ts` |
-| 9, 14 | Every log line is a structured event: `{"level":"info","time":"2026-11-20T12:00:00.000Z","correlationId":"…","clientId":"…","component":"subscriptions","event":"client_subscription.created","subscriptionId":"…","eventTypeCount":2}`. ISO-8601 `time`, lower-case `level`, a `component` instead of Java logger names, no message strings, values in fields. The JSON body parser no longer re-parses bodies to keep number text (`http/body.ts`'s `recordNumberSources`) | `platform/logging.ts`, every module |
+| 9, 14 | Every log line is a structured event: `{"level":"info","time":"2026-11-20T12:00:00.000Z","correlationId":"…","clientId":"…","component":"subscriptions","event":"client_subscription.created","subscriptionId":"…","eventTypeCount":2}`. ISO-8601 `time`, lower-case `level`, a `component` instead of Java logger names, no message strings, values in fields (the one exception is Fastify's own `Server listening at …` line, with `msg`). The JSON body parser no longer re-parses bodies to keep number text (`http/body.ts`'s `recordNumberSources`) | `platform/logging.ts`, every module |
 | 9 | The KQL log-line contract test is replaced by `test/integration/log-events.test.ts`, which runs the same paths and asserts each event and the fields a query would read. The dashboard mapping is [below](#operational-impact) | `test/integration/log-events.test.ts` |
 | 20 | Queue failures are categorised. Retried (with the same delays, up to `SERVICE_BUS_MAX_TRIES`): network errors and timeouts, 5xx, 404 (Material has no document yet), 408, 429, and anything unclassified (database, Key Vault). Dead-lettered at once: `PermanentError` (an unreadable message, an unknown event type, an event without `custodyEstablishmentDetails`, a subscriber without an HMAC key, an outbound message without a target URL), unreadable JSON, and any other 4xx from Material or a subscriber | `platform/servicebus/queues.ts` (`isRetryable`) |
 | 3 | Module layout. `src/modules/{subscriptions,notifications,documents,actuator}` each hold their routes, service, schemas and clients; `src/platform/{http,db,servicebus,audit,auth,secrets}` plus `logging.ts`, `context.ts`, `errors.ts`, `metrics.ts` are shared. `app.ts` is wiring only: Fastify options, the hooks in order, the error handler, each module's routes | `src/` |
@@ -284,7 +293,43 @@ application on one thread (the variant gains 0–4% from the second CPU, as the 
 
 ### Document-download memory
 
-<!-- DOCMEM -->
+The download path changed (#32: a chunked document now streams), so the 2026-11-19 test was run again
+for the variant: same method (a fresh container per case, 2 CPUs on 4,5, `--memory 2g`, three
+unthrottled warm-up downloads, 10 s idle, then N curl clients on 2,3,8,9 at 2 MiB/s each; bench-blob
+on 1,7 serving the PDF with a Content-Length or chunked; median of 3 repetitions). The parity port's
+and Java's figures are from 2026-11-19 (that path is unchanged in both). Every download completed with
+200; no OOM kills.
+
+Increase over idle (MiB; median, range in brackets), and the highest `memory.current` in absolute terms:
+
+| Case | Java | Parity TS | Idiomatic TS | Parity TS, highest | Idiomatic TS, highest |
+|---|---|---|---|---|---|
+| 1 MiB, declared, 10 clients | +8.9 | +18.5 | +14.0 (13.1–15.9) | 64 | 86 |
+| 1 MiB, chunked, 10 clients | — | — | +14.1 (11.0–17.2) | — | 84 |
+| 10 MiB, declared, 10 clients | +178 | +70.3 | +24.1 (18.5–29.6; 2 runs) | 116 | 115 |
+| 10 MiB, declared, 25 clients | +444 | +94.8 | +96.4 (82.0–98.9) | 148 | 166 |
+| 10 MiB, **chunked**, 10 clients | +177 | +172 | **+29.4** (24.2–30.9) | 255 | **121** |
+| 10 MiB, **chunked**, 25 clients | +439 | +465 | **+74.3** (58.8–75.2) | 510 | **166** |
+| 25 MiB, declared, 10 clients | +376 | +66.5 | +63.6 (35.7–64.3) | 124 | 132 |
+| 25 MiB, chunked, 10 clients | — | — | not measured (see below) | — | |
+
+A chunked document now costs what a declared one does: 25 concurrent 10 MiB chunked downloads went
+from +465 MiB (510 MiB in all) to +74 MiB (166 MiB). Declared downloads are unchanged in substance.
+The variant's idle after the warm-up downloads was often higher (51–102 MiB against 45–106 for the
+parity port on 2026-11-19), which makes the "increase over idle" figures move by tens of MiB from
+run to run; the absolute highest figure is the steadier comparison. Outside load ran on the machine for
+most of the afternoon; the load check skipped one repetition of the 10 MiB declared
+10-client case and all three of the 25 MiB chunked case, and skipped them again when they were
+retried (`doc-memory/skipped-first-pass.txt`, `skipped.txt`). The 10 MiB chunked cases show the
+change.
+
+**Sizing.** With chunked documents streamed, the worst case measured is 25 concurrent 10 MiB
+downloads at about 166 MiB in all, against 510 MiB for the parity port. Using the 2026-11-19 rule
+(request = steady HTTP peak + 25%; limit = steady peak + worst download increase, + 25%), with the
+create scenario's stub-only growth left out of the steady figure (84 MiB at 2 CPUs): request
+**105 Mi**, limit (84 + 100) × 1.25 ≈ **230 Mi**, against 100 Mi and 720 Mi for the parity port and
+768 Mi and 1,344 Mi for Java.
+
 
 ## Code size
 
@@ -355,6 +400,8 @@ the one transform here (normalising the timestamp to UTC) is one line in the han
   above is what a rewrite needs.
 - Enforced token validation (`AUTH_MODE=ENFORCE`) was compared with Java by neither branch's parity
   check; the variant's auth hook is unchanged.
+- The 25 MiB chunked doc-memory case, and one repetition of the 10 MiB declared 10-client case, were
+  skipped by the load check twice because of another workload on the machine.
 - `MATERIAL_DOCUMENT_MAX_BYTES` on a chunked document now cuts the stream off part way (the client
   sees a short response), where the parity port answered 500 before sending anything.
 
