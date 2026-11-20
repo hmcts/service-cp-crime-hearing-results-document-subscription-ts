@@ -190,5 +190,172 @@ logged as `servicebus.message.dead_lettered` (error) with `cause`. The dead-lett
 are unchanged. Effect: an event without custody details goes to the dead-letter queue on its first try
 instead of after 108 tries over about a day; a subscriber answering 400 or 401 is not called again.
 
-<!-- RESULTS -->
+## Test results
+
+All with the whole stack (Postgres :5433, the Service Bus emulator, TLS Artemis, WireMock),
+`TEST_ARTEMIS_HOST=localhost TEST_SERVICE_BUS=1 TEST_REQUIRE=certs,artemis,service-bus npm run coverage`
+(`bench-results/2026-11-20-idiomatic/coverage.log`):
+
+| | Parity port (981da15) | Idiomatic |
+|---|---|---|
+| Test files | 15 | 17 (new: `test/unit/schemas.test.ts`, `test/integration/openapi-contract.test.ts`; `log-contract` became `log-events`) |
+| Tests | 280, 0 skipped | 285, 0 skipped |
+| Line coverage | 94.8% (1,376/1,452) | 94.6% (1,039/1,098) |
+| Lines, without `server.ts` and `jobs.ts` | 96.5% (1,371/1,421) | 96.5% (1,034/1,071) |
+| Branch coverage | 86.1% (731/849) | 87.9% (459/522) |
+| Function coverage | 92.9% (327/352) | 92.3% (287/311) |
+| Statement coverage | 92.8% | 92.8% (1,145/1,234) |
+
+Typecheck, ESLint and Prettier are clean; `npm audit --omit=dev` finds nothing.
+
+- **OpenAPI contract** (`test/integration/openapi-contract.test.ts`): 17 real responses (every
+  operation, and each 4xx the spec documents with a body) validate against `openapi/openapi-spec.yml`
+  with Ajv 2020; a deliberately broken body is refused.
+- **Queue flow** (`scripts/queue-flow-check.ts`): 5/5 runs end to end; the differences from Java are
+  the two listed above.
+- **Image smoke check** (`scripts/smoke-image.sh hrds-ts:idiomatic`): healthy; event types, create
+  and read back, audited.
+- **Parity check**: as classified above; audit messages 56/56 identical.
+
+## Throughput, start-up and memory
+
+Same machine, scripts, pinning and settings as the 2026-11-19 run (the service on core 4 or 4,5,
+`--memory 1g`; wrk on 2,3,8,9; Postgres, Artemis and WireMock on 1,7; Service Bus and SQL Edge on
+0,6; 30 s warm-up for TS, 180 s for Java, 3 measured repetitions of 30 s, 50 connections). All three
+were measured in this session: the parity control ran 3–7% faster than on 2026-11-19, so Java was run
+again rather than taken from that day (details, and a first attempt discarded because of another
+workload on the machine, in the [bench README](bench-results/2026-11-20-idiomatic/README.md)). Every
+request in every run returned 2xx, with no socket errors and no OOM kills.
+
+### Footprint
+
+| | Java (fixed) | Parity TS | Idiomatic TS | Idiomatic / parity | Java / idiomatic |
+|---|---|---|---|---|---|
+| Start-up to first healthy response, 1 CPU (median of 5) | 21.4 s | 1.67 s | 1.80 s | 1.08 | 11.9× |
+| Start-up, 2 CPUs | 12.0 s | 1.51 s | 1.73 s | 1.15 | 6.9× |
+| Memory at rest, 1 CPU (memory.current less inactive file, 5 s after healthy) | 300 MiB | 52.7 MiB | 59.7 MiB | +7.0 MiB | 5.0× |
+| Memory at rest, 2 CPUs | 304 MiB | 53.3 MiB | 60.2 MiB | +6.9 MiB | 5.0× |
+| `memory.peak` under HTTP load, 1 CPU | 543 MiB | 75.6 MiB | 101 MiB (81.9 without create) | 1.34 | 5.4× |
+| `memory.peak` under HTTP load, 2 CPUs | 625 MiB | 79.9 MiB | 108 MiB (83.9 without create) | 1.35 | 5.8× |
+| Image (compressed content) | 194.6 MB | 74.9 MB | 75.2 MB | +0.2 MB | 2.6× |
+
+The extra start-up time and the 7 MiB at rest are Ajv compiling the request schemas and
+fast-json-stringify compiling the response serialisers at start-up, plus TypeBox's module. The higher
+peak is the create scenario only, and only with the stub secret store: the variant's stub keeps one
+secret per key id (the parity port's, like Java's, keeps one for all), and each 30 s create run adds
+about 22,000 subscriptions, so the peak climbs 6–8 MiB per repetition. With Key Vault the secrets are
+not held in the process.
+
+### Throughput and latency (median of the repetitions, requests per second)
+
+| Scenario | CPU | Java | Parity TS | Idiomatic TS | Idiomatic / parity | Idiomatic / Java | p99 Java / parity / idiomatic |
+|---|---|---|---|---|---|---|---|
+| `GET /actuator/health` | 1 | 6,308 | 7,906 | 7,960 | 1.01 | 1.26 | 58.0 / 7.9 / 9.3 ms |
+| | 2 | 12,401 | 7,886 | 8,140 | 1.03 | 0.66 | 26.5 / 11.3 / 11.2 ms |
+| `GET /event-types` | 1 | 1,916 | 1,769 | 2,147 | 1.21 | 1.12 | 184 / 74.1 / 73.2 ms |
+| | 2 | 3,206 | 1,846 | 2,127 | 1.15 | 0.66 | 99.4 / 46.0 / 44.4 ms |
+| `GET /client-subscriptions/{id}` | 1 | 1,745 | 1,252 | 1,769 | 1.41 | 1.01 | 195 / 86.8 / 80.2 ms |
+| | 2 | 3,131 | 1,324 | 1,767 | 1.33 | 0.56 | 91.0 / 59.8 / 52.1 ms |
+| `POST /client-subscriptions` | 1 | 947 | 663 (6 runs) | 753 (6 runs) | 1.14 | 0.80 | 137 / 125 / 132 ms |
+| | 2 | 1,442 | 685 | 778 | 1.14 | 0.54 | 98.7 / 99.9 / 98.9 ms |
+
+Spread ((max − min) / median) was 0.5–8.6% everywhere except the 1-CPU create, whose first repetition
+was slow for both TS images in both its runs (idiomatic 382, 762, 751 then 679, 755, 757; parity
+652, 659, 667 then 586, 685, 687); all six values are in the medians. Java was stable at 1 CPU this
+time (spread ≤ 3%), unlike on 2026-11-19.
+
+Why the variant is faster than the parity port on the same Node and Fastify:
+
+- **Fewer log lines.** The parity port writes Java's INFO lines. Under wrk (no `X-Correlation-Id`)
+  `/event-types` logs four per request (the generated correlation id, `getAllEventTypes`, and the
+  audit REQUEST and RESPONSE notes), a read of a subscription five, a create seven. The variant logs
+  one event per change (`client_subscription.created`) and nothing for a read. pino's JSON
+  serialisation and the write to stdout are a large part of a request's CPU in Node. `/actuator/health`
+  logs nothing in either, and is level.
+- **Compiled serialisation.** Response bodies go through fast-json-stringify, compiled from the
+  response schemas, instead of `JSON.stringify` of hand-ordered objects (41 objects per
+  `/event-types` response).
+- **Compiled validation.** Ajv validates a create body in one compiled function; the parity port's
+  hand-written checks and the second `JSON.parse` for number text are gone.
+
+Against Java nothing changes in kind: at 1 CPU the variant is level with or ahead of Java on the reads
+and 20% behind on create; at 2 CPUs Java has 1.5–1.9× its throughput, because Node runs the
+application on one thread (the variant gains 0–4% from the second CPU, as the parity port does).
+
+### Document-download memory
+
+<!-- DOCMEM -->
+
+## Code size
+
+Counted with `scripts/count-lines.ts` (code lines: not blank, not comments; physical lines in
+brackets). Java from CODE-COMPARISON.md (c8b083f). The parity port's `src/generated/api.ts` (630
+lines) is left out, as Java's generated code is.
+
+| | Java | Parity TS (981da15) | Idiomatic TS | Idiomatic − parity |
+|---|---|---|---|---|
+| Production code | 3,060 (84 files) | 3,515 (44 files) | 2,994 (41 files) | −521 (−14.8%) |
+| Unit and integration tests | 6,696 (94 files) | 2,987 (15 files) | 3,333 (17 files) | +346 |
+| Test helpers | (in test classes) | 349 | 341 | −8 |
+| Test : production | 2.2 : 1 | 0.85 : 1 | 1.1 : 1 | |
+
+The production code is now 2% smaller than Java's, against 15% larger for the parity port. The
+521 lines saved are close to the 575–610 lines CODE-COMPARISON.md attributed to parity (some went into
+schemas, the error classes and the retry policy). The largest removals: `time.ts` (215 code lines),
+`validation.ts` (171 net of the schemas), `uuid.ts` (46), `email.ts` (32), the number-text parsing,
+`optional.ts` and the hand-ordered DTOs, the Java exception mapping and log text. The tests grew by
+the schema unit tests (170 lines), the OpenAPI contract test (191) and the retry-category cases,
+less the Jackson, `UUID.fromString` and `@Email` tables they replace.
+
+### Dependencies
+
+| | Parity TS | Idiomatic TS |
+|---|---|---|
+| Direct runtime dependencies | 12 | 15: + `typebox` 1.4.4, `@fastify/type-provider-typebox` 6.3.0, `ajv-formats` (already shipped through Fastify; now declared, as the type provider's peer) |
+| Direct dev dependencies | 16 | 14: − `openapi-typescript`, `ajv-formats` moved to runtime |
+| npm packages in the image | 171 | 173 |
+
+TypeBox over Zod: TypeBox schemas are JSON Schema, which Fastify validates natively with its own Ajv
+(compiled, run before the handler) and serialises with fast-json-stringify, and which can be checked
+against the OpenAPI spec directly. Zod would need a separate validator compiler and serialiser
+(`fastify-type-provider-zod`), runs its own interpreter rather than compiled Ajv code, and gives
+Fastify no response serialiser. Zod's richer refinements (custom checks, transforms) were not needed:
+the one transform here (normalising the timestamp to UTC) is one line in the handler.
+
+## What this means
+
+- **Parity port, during a side-by-side migration.** While Java and TypeScript pods share the
+  database, the queues and the dashboards, the parity port is the one to run: either service can
+  process the other's messages, one set of KQL queries watches both, and a client cannot tell which
+  answered. Its cost is 521 lines of TypeScript that exist to match Java and a slower request path
+  (more log lines, hand-written validation).
+- **Idiomatic variant, after cut-over.** Once Java is switched off, the variant is the better
+  service to own: 15% less code, standard schema validation with the types derived from it, error
+  bodies and codes that follow the status, no internal detail in 500s, no Material bodies passed on,
+  structured logs, retries that stop on errors that cannot succeed, and 14–41% more throughput than
+  the parity port on the same hardware, for 7 MiB more memory and 0.1–0.2 s more start-up.
+- **Migration path.**
+  1. Cut over on the parity port (as planned), with the parity checks green against Java.
+  2. Switch Java off. From here nothing needs to match it.
+  3. Before deploying the variant: rewrite the KQL alerts, charts and dashboards with the mapping
+     above (the `log-events` test lists every event and field they need); tell clients that error
+     `message` text and three `error` codes change (`conflict`, `forbidden`, `not_found`) and that
+     the three status changes apply; confirm with Progression and HearingNows that they send RFC 3339
+     timestamps (not epoch seconds), canonical UUIDs and, if any, valid `X-Correlation-Id`s, and
+     check their recent traffic against `scripts/accept-probe.ts`'s list.
+  4. Deploy the variant; the database, queues, audit messages, HMAC and environment are compatible,
+     so a rollback to the parity port is a redeploy. Messages left in the dead-letter queue by the
+     parity port (those that failed 108 times) can be inspected as before.
+  5. Watch `servicebus.message.dead_lettered` with `cause: permanent`: it shows at once what the
+     parity port retried for a day.
+
+## Not done
+
+- The KQL queries themselves were not rewritten (they live in the Java repository); the mapping
+  above is what a rewrite needs.
+- Enforced token validation (`AUTH_MODE=ENFORCE`) was compared with Java by neither branch's parity
+  check; the variant's auth hook is unchanged.
+- `MATERIAL_DOCUMENT_MAX_BYTES` on a chunked document now cuts the stream off part way (the client
+  sees a short response), where the parity port answered 500 before sending anything.
+
 
