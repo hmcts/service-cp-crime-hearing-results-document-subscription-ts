@@ -1,20 +1,20 @@
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
-import type { AuditSender } from '../../src/audit/audit.js';
-import { EntraTokenValidator, JwksCache } from '../../src/auth/entra.js';
-import { CallbackClient } from '../../src/clients/callback-client.js';
-import { HttpClient } from '../../src/clients/http.js';
-import { MaterialClient } from '../../src/clients/material-client.js';
-import { HmacManager } from '../../src/hmac.js';
 import { loadConfig, type Config } from '../../src/config.js';
-import { namedLogger, type Logger } from '../../src/logger.js';
-import { Metrics } from '../../src/metrics.js';
-import { StubSecretStore } from '../../src/secret-store.js';
-import { queueCorrelationId, type QueueSender } from '../../src/servicebus/queues.js';
-import { DocumentService } from '../../src/services/document-service.js';
-import { EventTypeService } from '../../src/services/event-type-service.js';
-import { NotificationService } from '../../src/services/notification-service.js';
-import { SubscriptionService } from '../../src/services/subscription-service.js';
+import { MaterialClient } from '../../src/modules/documents/material-client.js';
+import { DocumentService } from '../../src/modules/documents/service.js';
+import { CallbackClient } from '../../src/modules/notifications/callback-client.js';
+import { NotificationService } from '../../src/modules/notifications/service.js';
+import { EventTypeService } from '../../src/modules/subscriptions/event-types.js';
+import { SubscriptionService } from '../../src/modules/subscriptions/service.js';
+import type { AuditSender } from '../../src/platform/audit/audit.js';
+import { EntraTokenValidator, JwksCache } from '../../src/platform/auth/entra.js';
+import { HttpClient } from '../../src/platform/http/client.js';
+import { componentLogger, type Logger } from '../../src/platform/logging.js';
+import { Metrics } from '../../src/platform/metrics.js';
+import { HmacManager } from '../../src/platform/secrets/hmac.js';
+import { StubSecretStore } from '../../src/platform/secrets/secret-store.js';
+import { queueCorrelationId, type QueueSender } from '../../src/platform/servicebus/queues.js';
 import type { TestDatabase } from './db.js';
 import { silentLogger } from './logging.js';
 
@@ -91,44 +91,36 @@ export async function buildTestApp(database: TestDatabase, options: TestAppOptio
     ...(options.jwksUri && { AUTH_JWKS_URI: options.jwksUri }),
     ...options.env,
   });
-  // The logger names src/bootstrap.ts gives each component, so that tests can match on logger_name.
-  const named = (name: string) => namedLogger(logger, name);
-  const http = new HttpClient(named('OutboundTracingInterceptor'), 2_000);
-  const material = new MaterialClient(http, config.material.url, config.material.cjscppuid, named('MaterialClient'));
-  const secrets = new StubSecretStore(named('SecretStoreService'));
+  // The component names src/bootstrap.ts gives each part, so that tests can match on component.
+  const named = (name: string) => componentLogger(logger, name);
+  const http = new HttpClient(named('http_client'), 2_000);
+  const material = new MaterialClient(http, config.material.url, config.material.cjscppuid, named('material'));
+  const secrets = new StubSecretStore(named('secrets'));
   const queue = new RecordingQueue();
   const audit = new RecordingAudit();
   const metrics = new Metrics(false);
-  const documents = new DocumentService(
-    database.db,
-    material,
-    named('DocumentService'),
-    config.material.documentMaxBytes,
-  );
+  const documents = new DocumentService(database.db, material, named('documents'), config.material.documentMaxBytes);
   const hmac = new HmacManager(secrets);
-  const subscriptions = new SubscriptionService(database.db, hmac, named('SubscriptionService'));
+  const subscriptions = new SubscriptionService(database.db, hmac, named('subscriptions'));
   const notifications = new NotificationService(
     database.db,
     material,
     documents,
     hmac,
-    new CallbackClient(http, named('CallbackClient')),
+    new CallbackClient(http, named('callbacks')),
     queue,
-    logger,
+    named('notifications'),
   );
   const app = buildApp({
     config,
     logger,
     metrics,
-    tokenValidator: new EntraTokenValidator(
-      config.auth,
-      new JwksCache(config.auth.jwksUri, 600_000, named('JwksCache')),
-    ),
+    tokenValidator: new EntraTokenValidator(config.auth, new JwksCache(config.auth.jwksUri, 600_000, named('auth'))),
     audit: options.audit === false || !config.audit.enabled ? undefined : audit,
     health: async () => (await database.pool.query('SELECT 1'), true),
     secrets,
     subscriptions,
-    eventTypes: new EventTypeService(database.db, named('EventTypeService')),
+    eventTypes: new EventTypeService(database.db),
     documents,
     notifications,
   });

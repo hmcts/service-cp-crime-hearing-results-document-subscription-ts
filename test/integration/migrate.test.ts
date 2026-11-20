@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { compareVersions, flywayChecksum, loadMigrations, migrate } from '../../src/db/migrate.js';
+import { compareVersions, flywayChecksum, loadMigrations, migrate } from '../../src/platform/db/migrate.js';
 import { createBareDatabase, createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { capturingLogger, silentLogger } from '../helpers/logging.js';
 
@@ -192,8 +192,9 @@ describe('a failed migration whose cleanup fails too', () => {
     const error = (await migrate(database.pool, directory, logger).catch((err: unknown) => err)) as Error;
     expect(error).toMatchObject({ message: 'Migration V2__bad.sql failed' });
     expect((error.cause as Error).message).toContain('type "nosuchtype" does not exist');
-    expect(lines().find((line) => line.level === 'ERROR')).toMatchObject({
-      message: 'Rollback of migration V2__bad.sql failed',
+    expect(lines().find((line) => line.level === 'error')).toMatchObject({
+      event: 'db.migration.rollback_failed',
+      script: 'V2__bad.sql',
       err: { message: 'ROLLBACK failed: connection lost' },
     });
   });
@@ -204,12 +205,9 @@ describe('a failed migration whose cleanup fails too', () => {
     await expect(migrate(database.pool, directory, logger)).rejects.toThrow('Migration V2__bad.sql failed');
     expect(
       lines()
-        .filter((line) => line.level === 'ERROR')
-        .map((line) => line.message),
-    ).toEqual([
-      'Rollback of migration V2__bad.sql failed',
-      'Could not release the migration lock; closing the connection',
-    ]);
+        .filter((line) => line.level === 'error')
+        .map((line) => line.event),
+    ).toEqual(['db.migration.rollback_failed', 'db.migration.unlock_failed']);
     expect(destroyed()).toBe(true);
   });
 

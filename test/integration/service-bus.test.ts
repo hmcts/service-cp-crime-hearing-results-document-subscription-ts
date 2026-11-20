@@ -1,9 +1,13 @@
 import { ServiceBusAdministrationClient, ServiceBusClient, type ServiceBusReceivedMessage } from '@azure/service-bus';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HttpStatusError } from '../../src/clients/http.js';
-import { currentCorrelationId, requestContext } from '../../src/context.js';
-import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, QUEUE_NAMES } from '../../src/servicebus/queues.js';
-import { ServiceBus } from '../../src/servicebus/service-bus.js';
+import { HttpStatusError } from '../../src/platform/http/client.js';
+import { currentCorrelationId, requestContext } from '../../src/platform/context.js';
+import {
+  NOTIFICATIONS_INBOUND_QUEUE,
+  NOTIFICATIONS_OUTBOUND_QUEUE,
+  QUEUE_NAMES,
+} from '../../src/platform/servicebus/queues.js';
+import { ServiceBus } from '../../src/platform/servicebus/service-bus.js';
 import { canRun } from '../helpers/integration.js';
 import { capturingLogger } from '../helpers/logging.js';
 
@@ -84,7 +88,7 @@ describe.skipIf(!canRun('service-bus', ENABLED))('Service Bus', { timeout: TIMEO
       logger,
     );
     const before = Date.now();
-    await requestContext.run({ 'X-Correlation-Id': 'c0ffee00-0000-4000-8000-00000000e001' }, () =>
+    await requestContext.run({ correlationId: 'c0ffee00-0000-4000-8000-00000000e001' }, () =>
       probe.queueMessage(NOTIFICATIONS_OUTBOUND_QUEUE, 'https://subscriber/cb', '{"a":1}', 2),
     );
     await probe.close();
@@ -109,15 +113,16 @@ describe.skipIf(!canRun('service-bus', ENABLED))('Service Bus', { timeout: TIMEO
     await serviceBus.start((queueName, targetUrl, message) => {
       calls.push({ queueName, targetUrl, message, correlationId: currentCorrelationId() });
       if (message === 'not-found-once' && calls.filter((call) => call.message === message).length === 1) {
-        return Promise.reject(new HttpStatusError(404, ''));
+        return Promise.reject(new HttpStatusError(404, '', 'material'));
       }
+      if (message === 'permanent') return Promise.reject(new HttpStatusError(400, '', 'subscriber'));
       return message.startsWith('fail')
         ? Promise.reject(new Error(`handler failed for ${message}`))
         : Promise.resolve();
     });
-    expect(lines().some((line) => String(line.message).startsWith('Failed to initialise'))).toBe(false);
+    expect(lines().some((line) => line.event === 'servicebus.start.failed')).toBe(false);
 
-    await requestContext.run({ 'X-Correlation-Id': 'C0FFEE00-0000-4000-8000-00000000E002' }, () =>
+    await requestContext.run({ correlationId: 'c0ffee00-0000-4000-8000-00000000e002' }, () =>
       serviceBus.queueMessage(NOTIFICATIONS_INBOUND_QUEUE, null, 'event-1', 0),
     );
     await until(() => calls.some((call) => call.message === 'event-1'));
@@ -126,7 +131,6 @@ describe.skipIf(!canRun('service-bus', ENABLED))('Service Bus', { timeout: TIMEO
       queueName: NOTIFICATIONS_INBOUND_QUEUE,
       targetUrl: null,
       message: 'event-1',
-      // Lowercased on the way in, as Java's UUID.fromString does.
       correlationId: 'c0ffee00-0000-4000-8000-00000000e002',
     });
   });
@@ -148,24 +152,47 @@ describe.skipIf(!canRun('service-bus', ENABLED))('Service Bus', { timeout: TIMEO
     expect(dead.map((message) => JSON.parse((message.body as Buffer).toString('utf8')) as unknown)).toEqual([
       expect.objectContaining({ message: 'fail-always', failureCount: 2 }),
     ]);
-    expect(lines().some((line) => line.message === 'handleMessage FAILED FINALLY')).toBe(true);
+    expect(lines().find((line) => line.event === 'servicebus.message.dead_lettered')).toMatchObject({
+      level: 'error',
+      queue: NOTIFICATIONS_OUTBOUND_QUEUE,
+      failureCount: 3,
+      cause: 'max_tries',
+    });
   });
 
-  it('logs a 404 retry as a warning, as Java does', async () => {
+  it('dead-letters a permanent failure on its first try', async () => {
+    await serviceBus.queueMessage(NOTIFICATIONS_OUTBOUND_QUEUE, 'https://subscriber/cb', 'permanent', 0);
+    await until(() =>
+      lines().some((line) => line.event === 'servicebus.message.dead_lettered' && line.cause === 'permanent'),
+    );
+    expect(calls.filter((call) => call.message === 'permanent')).toHaveLength(1);
+    expect(lines().find((line) => line.cause === 'permanent')).toMatchObject({
+      queue: NOTIFICATIONS_OUTBOUND_QUEUE,
+      failureCount: 1,
+      retryable: false,
+      statusCode: 400,
+    });
+  });
+
+  it('logs a 404 retry as a warning', async () => {
     await serviceBus.queueMessage(NOTIFICATIONS_INBOUND_QUEUE, null, 'not-found-once', 0);
     await until(() => calls.filter((call) => call.message === 'not-found-once').length === 2);
 
-    const retry = lines().find((line) => String(line.message).includes('with exception 404 not found'));
+    const retry = lines().find((line) => line.event === 'servicebus.message.failed' && line.statusCode === 404);
     expect(retry).toMatchObject({
-      level: 'WARN',
-      message: `handleMessage ${NOTIFICATIONS_INBOUND_QUEUE} failureCount:1 of 3 tries with exception 404 not found `,
+      level: 'warn',
+      queue: NOTIFICATIONS_INBOUND_QUEUE,
+      failureCount: 1,
+      maxTries: 3,
+      retryable: true,
     });
     expect(retry).not.toHaveProperty('err');
   });
 
   it('clears only dead-lettered messages older than the retention', async () => {
+    // The two dead-lettered above: after three tries, and the permanent failure.
     expect(await serviceBus.clearDeadLetterQueue(NOTIFICATIONS_OUTBOUND_QUEUE, 1)).toBe(0);
-    expect(await serviceBus.clearDeadLetterQueue(NOTIFICATIONS_OUTBOUND_QUEUE, 0)).toBe(1);
+    expect(await serviceBus.clearDeadLetterQueue(NOTIFICATIONS_OUTBOUND_QUEUE, 0)).toBe(2);
 
     const deadLetter = raw.createReceiver(NOTIFICATIONS_OUTBOUND_QUEUE, { subQueueType: 'deadLetter' });
     expect(await deadLetter.peekMessages(10)).toHaveLength(0);

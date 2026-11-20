@@ -1,7 +1,7 @@
 import { exportJWK, generateKeyPair } from 'jose';
 import { Counter, Registry } from 'prom-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { JwksCache } from '../../src/auth/entra.js';
+import { JwksCache } from '../../src/platform/auth/entra.js';
 import { capturingLogger, silentLogger } from '../helpers/logging.js';
 import { startStubServer, type StubResponse, type StubServer } from '../helpers/stub-server.js';
 
@@ -113,9 +113,9 @@ describe('JwksCache', () => {
     await expect(jwks.getKey(HEADER)).resolves.toBeDefined();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(await counts()).toEqual({ no_keys: 1, served_stale: 1 });
-    expect(lines().map((line) => [line.level, line.message])).toEqual([
-      ['WARN', 'JWKS fetch failed'],
-      ['WARN', 'JWKS refresh failed; serving cached keys'],
+    expect(lines().map((line) => [line.level, line.event, line.outcome])).toEqual([
+      ['warn', 'auth.jwks.fetch_failed', 'no_keys'],
+      ['warn', 'auth.jwks.fetch_failed', 'served_stale'],
     ]);
     await jwks.close();
   });

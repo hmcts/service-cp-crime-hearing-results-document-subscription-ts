@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { sign } from '../../src/hmac.js';
+import { sign } from '../../src/platform/secrets/hmac.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { buildTestApp, type TestApp } from '../helpers/test-app.js';
 import { silentLogger } from '../helpers/logging.js';
-import { DocumentService } from '../../src/services/document-service.js';
-import { MaterialClient } from '../../src/clients/material-client.js';
-import { HttpClient } from '../../src/clients/http.js';
+import { DocumentService } from '../../src/modules/documents/service.js';
+import { MaterialClient } from '../../src/modules/documents/material-client.js';
+import { HttpClient } from '../../src/platform/http/client.js';
 
 let database: TestDatabase;
 let t: TestApp;
@@ -29,12 +29,17 @@ describe('mock callback (DEVELOPER, DEV and SIT only)', () => {
     });
 
   it('accepts a correctly signed body, verbatim, and lists what it received', async () => {
-    const secret = Buffer.from((await t.secrets.getSecret('any'))!, 'base64');
+    const secret = Buffer.from('a-test-secret');
+    await t.secrets.setSecret('kid-v1-a', secret.toString('base64'));
     const body = '{"eventType":"WEE_Remand", "spacing":"kept"}';
     const ok = await post(body, { 'x-key-id': 'kid-v1-a', 'x-signature': sign(secret, body) });
     expect(ok.statusCode).toBe(200);
     const bad = await post(body, { 'x-key-id': 'kid-v1-a', 'x-signature': sign(secret, `${body} `) });
     expect(bad.statusCode).toBe(401);
+    expect(bad.json()).toEqual({ error: 'unauthorized', message: 'Unknown key or invalid signature' });
+    // The stub keeps one secret per key id.
+    const unknown = await post(body, { 'x-key-id': 'kid-v1-b', 'x-signature': sign(secret, body) });
+    expect(unknown.statusCode).toBe(401);
 
     const received = await t.app.inject({ url: '/mock-callback/received' });
     expect(received.headers['content-type']).toMatch(/^application\/json/);
@@ -43,12 +48,13 @@ describe('mock callback (DEVELOPER, DEV and SIT only)', () => {
     expect((await t.app.inject({ url: '/mock-callback/received' })).body).toBe('[]');
   });
 
-  it('answers a missing signature header with 500, as the Java catch-all handler does', async () => {
+  it('answers a missing signature header with 400', async () => {
     const res = await post('{}', { 'x-key-id': 'kid-v1-a' });
-    expect(res.statusCode).toBe(500);
-    expect(res.json<{ message: string }>().message).toBe(
-      "Required request header 'X-Signature' for method parameter type String is not present",
-    );
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      error: 'invalid_request',
+      message: "headers must have required property 'x-signature'",
+    });
   });
 
   it('is not registered outside DEVELOPER, DEV and SIT', async () => {

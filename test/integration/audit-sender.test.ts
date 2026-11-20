@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import rhea, { type EventContext } from 'rhea';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ArtemisAuditSender, checkBrokerConnectivity } from '../../src/audit/audit.js';
+import { ArtemisAuditSender, checkBrokerConnectivity } from '../../src/platform/audit/audit.js';
 import { canRun } from '../helpers/integration.js';
 import { capturingLogger } from '../helpers/logging.js';
 
@@ -71,8 +71,11 @@ describe.skipIf(!canRun('certs', HAVE_CERTS))('ArtemisAuditSender against a brok
     await audit.send({ n: 1 });
     expect(received).toEqual(['{"n":1}']);
     expect(attaches()).toBe(2);
-    expect(lines().map((line) => line.message)).toContain(
-      'Audit Artemis sender closed: amqp:unauthorized-access: User does not have permission SEND',
+    expect(lines()).toContainEqual(
+      expect.objectContaining({
+        event: 'audit.broker.sender_closed',
+        reason: 'amqp:unauthorized-access: User does not have permission SEND',
+      }),
     );
   });
 
@@ -87,8 +90,8 @@ describe.skipIf(!canRun('certs', HAVE_CERTS))('ArtemisAuditSender against a brok
     // rhea re-attaches the same link; a second one would be a leak per reconnect.
     expect(attaches()).toBe(2);
     expect(received).toEqual(['{"n":2}']);
-    expect(lines().map((line) => line.message)).toContain(
-      'Audit Artemis connection error: amqp:unauthorized-access: denied',
+    expect(lines()).toContainEqual(
+      expect.objectContaining({ event: 'audit.broker.connection_error', reason: 'amqp:unauthorized-access: denied' }),
     );
   });
 });

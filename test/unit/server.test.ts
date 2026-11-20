@@ -12,7 +12,7 @@ interface Harness {
   steps: string[];
   proc: FakeProcess;
   lines: () => Record<string, unknown>[];
-  messages: () => string[];
+  events: () => string[];
   run: () => Promise<void>;
 }
 
@@ -34,7 +34,7 @@ function harness(overrides: Partial<ServiceParts> = {}, app: FastifyInstance = F
     startServiceBus: step('service bus'),
     scheduleJobs: () => (steps.push('jobs'), [{ stop: () => steps.push('stop jobs') }]),
     listen: step('listen'),
-    listeningMessage: 'listening',
+    listening: { host: '127.0.0.1', port: 1 },
     cleanups: [[cleanup('Service Bus'), cleanup('audit sender')], [cleanup('database pool')]],
     ...overrides,
   });
@@ -43,7 +43,7 @@ function harness(overrides: Partial<ServiceParts> = {}, app: FastifyInstance = F
     steps,
     proc,
     lines,
-    messages: () => lines().map((line) => String(line.message)),
+    events: () => lines().map((line) => String(line.event)),
     run: () => runService(service, { log: logger, flush: () => steps.push('flush'), process: proc }),
   };
 }
@@ -53,7 +53,7 @@ describe('start-up', () => {
     const h = harness();
     await h.run();
     expect(h.steps).toEqual(['migrate', 'service bus', 'jobs', 'listen']);
-    expect(h.messages()).toEqual(['listening']);
+    expect(h.events()).toEqual(['service.started']);
   });
 
   it('does not start Service Bus or listen when a migration fails, and exits 1', async () => {
@@ -61,7 +61,7 @@ describe('start-up', () => {
     await h.run();
     expect(await h.proc.exited).toBe(1);
     expect(h.steps).toEqual(['close Service Bus', 'close audit sender', 'close database pool', 'flush']);
-    expect(h.lines()[0]).toMatchObject({ level: 'FATAL', message: 'Failed to start' });
+    expect(h.lines()[0]).toMatchObject({ level: 'fatal', event: 'service.start_failed' });
   });
 
   it('does not listen when Service Bus start-up throws', async () => {
@@ -108,7 +108,7 @@ describe('shutdown', () => {
       'close database pool',
       'flush',
     ]);
-    expect(h.messages()).toContain('Received SIGTERM, shutting down');
+    expect(h.lines()).toContainEqual(expect.objectContaining({ event: 'service.stopping', signal: 'SIGTERM' }));
   });
 
   it('logs each cleanup that fails, still closes the rest, and exits 1', async () => {
@@ -125,11 +125,11 @@ describe('shutdown', () => {
     h.proc.emit('SIGTERM');
     expect(await h.proc.exited).toBe(1);
 
-    const errors = h.lines().filter((line) => line.level === 'ERROR');
-    expect(errors.map((line) => line.message)).toEqual([
-      'Shutdown: Service Bus failed to close',
-      'Shutdown: database pool failed to close',
-      'Shutdown: 2 cleanup(s) failed: Service Bus, database pool',
+    const errors = h.lines().filter((line) => line.level === 'error');
+    expect(errors.map(({ event, resource, failed }) => ({ event, resource, failed }))).toEqual([
+      { event: 'service.cleanup_failed', resource: 'Service Bus', failed: undefined },
+      { event: 'service.cleanup_failed', resource: 'database pool', failed: undefined },
+      { event: 'service.shutdown_incomplete', resource: undefined, failed: ['Service Bus', 'database pool'] },
     ]);
     expect(errors[0]!.err).toMatchObject({ message: 'link detached' });
     expect(h.steps).toContain('flush');
@@ -140,7 +140,7 @@ describe('shutdown', () => {
     await h.run();
     h.proc.emit('SIGINT');
     expect(await h.proc.exited).toBe(0);
-    expect(h.lines().filter((line) => line.level === 'ERROR')).toEqual([]);
+    expect(h.lines().filter((line) => line.level === 'error')).toEqual([]);
   });
 
   it('exits 1 when the HTTP server fails to close', async () => {
@@ -151,7 +151,7 @@ describe('shutdown', () => {
     app.close = (() => Promise.reject(new Error('close failed'))) as never;
     h.proc.emit('SIGTERM');
     expect(await h.proc.exited).toBe(1);
-    expect(h.messages()).toContain('Error during shutdown');
+    expect(h.events()).toContain('service.stop_failed');
     app.close = close;
   });
 
@@ -160,7 +160,7 @@ describe('shutdown', () => {
     await h.run();
     h.proc.emit('uncaughtException', new Error('boom'));
     expect(await h.proc.exited).toBe(1);
-    expect(h.lines().find((line) => line.level === 'FATAL')).toMatchObject({ message: 'uncaughtException' });
+    expect(h.lines().find((line) => line.level === 'fatal')).toMatchObject({ event: 'process.uncaughtException' });
   });
 
   it('closes the resources once when SIGINT follows SIGTERM', async () => {

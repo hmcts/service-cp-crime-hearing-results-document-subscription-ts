@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { createDb, createPool, type Db } from '../../src/db/database.js';
-import { migrate } from '../../src/db/migrate.js';
+import { createDb, createPool, type Db } from '../../src/platform/db/database.js';
+import { migrate } from '../../src/platform/db/migrate.js';
 import { silentLogger } from './logging.js';
 
 // A freshly migrated database per test file, on the Postgres given by TEST_DATABASE_URL

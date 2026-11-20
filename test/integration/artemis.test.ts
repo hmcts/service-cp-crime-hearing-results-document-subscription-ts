@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import rhea, { type EventContext } from 'rhea';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ArtemisAuditSender, buildAuditMessage, checkBrokerConnectivity } from '../../src/audit/audit.js';
+import { ArtemisAuditSender, buildAuditMessage, checkBrokerConnectivity } from '../../src/platform/audit/audit.js';
 import { canRun } from '../helpers/integration.js';
 import { silentLogger } from '../helpers/logging.js';
 

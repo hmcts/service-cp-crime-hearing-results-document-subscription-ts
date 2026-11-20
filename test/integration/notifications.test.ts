@@ -3,8 +3,14 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { request } from 'undici';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sign } from '../../src/hmac.js';
-import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE } from '../../src/servicebus/queues.js';
+import { PermanentError } from '../../src/platform/errors.js';
+import { HttpStatusError } from '../../src/platform/http/client.js';
+import { sign } from '../../src/platform/secrets/hmac.js';
+import {
+  isRetryable,
+  NOTIFICATIONS_INBOUND_QUEUE,
+  NOTIFICATIONS_OUTBOUND_QUEUE,
+} from '../../src/platform/servicebus/queues.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { startStubServer, type StubServer } from '../helpers/stub-server.js';
 import { buildTestApp, type TestApp } from '../helpers/test-app.js';
@@ -90,7 +96,7 @@ async function subscribe(clientId: string, callbackUrl: string, eventTypes = [ev
 }
 
 describe('POST /notifications', () => {
-  it('needs no token, queues the event as the Java service writes it and answers 202', async () => {
+  it('needs no token, queues the event with its timestamp in UTC and answers 202', async () => {
     const correlationId = '0b9a3c1e-6c55-4e8a-9d1e-222222222222';
     const res = await postNotification(event, { 'x-correlation-id': correlationId });
     expect(res.statusCode).toBe(202);
@@ -100,18 +106,14 @@ describe('POST /notifications', () => {
     expect(t.queue.messages).toHaveLength(1);
     const [queued] = t.queue.messages;
     expect(queued).toMatchObject({ queueName: NOTIFICATIONS_INBOUND_QUEUE, targetUrl: null, failureCount: 0 });
-    // Jackson 2 order, nulls omitted, timestamp normalised to UTC, payload defaulting to {}.
-    expect(queued!.message).toBe(
-      JSON.stringify({
-        eventType: 'PRISON_COURT_REGISTER_GENERATED',
-        eventId: event.eventId,
-        hearingId: event.hearingId,
-        materialId: MATERIAL_ID,
-        timestamp: '2024-01-15T09:30:00Z',
-        defendant: event.defendant,
-        payload: {},
-      }),
-    );
+    // The validated body (fields in request order), the timestamp normalised to UTC, payload
+    // defaulting to {}: the fields the Java service writes and reads.
+    expect(JSON.parse(queued!.message)).toEqual({
+      ...event,
+      timestamp: '2024-01-15T09:30:00.000Z',
+      payload: {},
+    });
+    expect(queued!.correlationId).toBe(correlationId);
   });
 
   it('accepts but drops an unknown event type', async () => {
@@ -126,101 +128,82 @@ describe('POST /notifications', () => {
       payload: { nodeType: 'OBJECT', containerNode: true, object: true },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.body).toBe('');
+    expect(res.json()).toEqual({
+      error: 'invalid_request',
+      message: 'payload is serialiser metadata, not document content',
+    });
   });
 
-  it('lists missing required fields', async () => {
+  it('reports the first missing required field', async () => {
     const res = await postNotification({ eventType: 'WEE_Remand' });
     expect(res.statusCode).toBe(400);
-    expect(res.json<{ message: string }>().message.split('; ').sort()).toEqual([
-      'defendant must not be null',
-      'eventId must not be null',
-      'hearingId must not be null',
-      'materialId must not be null',
-      'timestamp must not be null',
-    ]);
+    expect(res.json()).toEqual({ error: 'invalid_request', message: "body must have required property 'eventId'" });
   });
 
   it.each([
-    [{ ...event, eventId: 'abc' }, 'java.util.UUID'],
-    [{ ...event, timestamp: '2024-01-15' }, 'java.time.Instant'],
-    [{ ...event, defendant: { ...event.defendant, dateOfBirth: '1990-13-01' } }, 'java.time.LocalDate'],
-  ])('rejects a value Jackson cannot bind: %#', async (body, type) => {
+    [{ ...event, eventId: 'abc' }, 'body/eventId must match format "uuid"'],
+    [{ ...event, timestamp: '2024-01-15' }, 'body/timestamp must match format "date-time"'],
+    [
+      { ...event, defendant: { ...event.defendant, dateOfBirth: '1990-13-01' } },
+      'body/defendant/dateOfBirth must match format "date"',
+    ],
+    [
+      { ...event, defendant: { ...event.defendant, custodyEstablishmentDetails: { emailAddress: 'not an email' } } },
+      'body/defendant/custodyEstablishmentDetails/emailAddress must match format "email"',
+    ],
+    [
+      { ...event, defendant: { ...event.defendant, cases: [{}] } },
+      "body/defendant/cases/0 must have required property 'urn'",
+    ],
+  ])('rejects an invalid field: %#', async (body, message) => {
     const res = await postNotification(body);
     expect(res.statusCode).toBe(400);
-    expect(res.json<{ message: string }>().message).toContain(
-      `JSON parse error: Cannot deserialize value of type \`${type}\``,
-    );
+    expect(res.json()).toEqual({ error: 'invalid_request', message });
+    expect(t.queue.messages).toEqual([]);
   });
 
-  // Probed against the Java service: Jackson rejects impossible dates, which Date would roll over.
-  it.each(['2024-02-30T10:00:00Z', '2023-02-29T10:00:00Z', '2024-01-15T10:00Z'])(
-    'rejects the timestamp %s',
+  it.each(['2024-02-30T10:00:00Z', '2023-02-29T10:00:00Z', '2024-01-15T10:00Z', '', '1730368800'])(
+    'rejects the timestamp "%s"',
     async (timestamp) => {
       const res = await postNotification({ ...event, timestamp });
       expect(res.statusCode).toBe(400);
-      expect(res.json<{ message: string }>().message).toContain('JSON parse error: ');
       expect(t.queue.messages).toEqual([]);
     },
   );
 
-  it.each([
-    ['1730368800.123456789', '2024-10-31T10:00:00.123456789Z'],
-    ['"1730368800.5"', '2024-10-31T10:00:00.500Z'],
-    ['1730368800', '2024-10-31T10:00:00Z'],
-  ])('reads the timestamp %s as epoch seconds, as Jackson does', async (timestamp, expected) => {
-    const body = JSON.stringify({ ...event, timestamp: 0 }).replace('"timestamp":0', `"timestamp":${timestamp}`);
-    const res = await t.app.inject({
-      method: 'POST',
-      url: '/notifications',
-      headers: { 'content-type': 'application/json' },
-      payload: body,
-    });
+  it('rejects a leap second, which a Date cannot hold', async () => {
+    const res = await postNotification({ ...event, timestamp: '2016-12-31T23:59:60Z' });
+    expect(res.json()).toEqual({ error: 'invalid_request', message: 'body/timestamp must be a valid date-time' });
+  });
+
+  it('rejects epoch seconds as a number', async () => {
+    const res = await postNotification({ ...event, timestamp: 1730368800 });
+    expect(res.json()).toEqual({ error: 'invalid_request', message: 'body/timestamp must be string' });
+  });
+
+  it('keeps sub-millisecond digits out: the timestamp is queued to the millisecond', async () => {
+    await postNotification({ ...event, timestamp: '2024-10-31T10:00:00.123456789Z' });
+    expect(JSON.parse(t.queue.messages[0]!.message)).toMatchObject({ timestamp: '2024-10-31T10:00:00.123Z' });
+  });
+
+  it('generates a correlation id when the header is empty, and queues with it', async () => {
+    const res = await postNotification(event, { 'x-correlation-id': '' });
     expect(res.statusCode).toBe(202);
-    expect(JSON.parse(t.queue.messages[0]!.message)).toMatchObject({ timestamp: expected });
+    expect(t.queue.messages[0]!.correlationId).toBe(res.headers['x-correlation-id']);
   });
 
-  it('treats an empty timestamp as missing', async () => {
-    const res = await postNotification({ ...event, timestamp: '' });
-    expect(res.json<{ message: string }>().message).toBe('timestamp must not be null');
-  });
-
-  // Spring converts an empty optional header to null; the queue stage then fails on
-  // UUID.fromString(""), so Java answers 400 for a known event type and 202 for an unknown one.
-  it('accepts an empty X-Correlation-Id but cannot queue with it', async () => {
-    const known = await postNotification(event, { 'x-correlation-id': '' });
-    expect(known.statusCode).toBe(400);
-    expect(known.json()).toEqual({ error: 'invalid_request', message: 'Invalid UUID string: ' });
-    expect(t.queue.messages).toEqual([]);
-
-    const unknown = await postNotification({ ...event, eventType: 'NOT_A_TYPE' }, { 'x-correlation-id': '' });
-    expect(unknown.statusCode).toBe(202);
-  });
-
-  it('accepts a correlation id UUID.fromString accepts and queues its canonical form', async () => {
+  it('refuses a correlation id that is not a UUID', async () => {
     const res = await postNotification(event, { 'x-correlation-id': '1-1-1-1-1' });
-    expect(res.statusCode).toBe(202);
-    expect(res.headers['x-correlation-id']).toBe('1-1-1-1-1');
-    expect(t.queue.messages[0]!.correlationId).toBe('00000001-0001-0001-0001-000000000001');
+    expect(res.statusCode).toBe(400);
+    expect(t.queue.messages).toEqual([]);
   });
 
-  it('validates nested fields', async () => {
-    const res = await postNotification({
-      ...event,
-      defendant: { ...event.defendant, custodyEstablishmentDetails: { emailAddress: 'not an email' }, cases: [{}] },
-    });
-    expect(res.json<{ message: string }>().message.split('; ').sort()).toEqual([
-      'defendant.cases[0].urn must not be null',
-      'defendant.custodyEstablishmentDetails.emailAddress must be a well-formed email address',
-    ]);
-  });
-
-  it('returns 500 when the queue is unavailable', async () => {
+  it('answers 500 with a constant message when the queue is unavailable', async () => {
     t.queue.failWith = new Error('service bus down');
     try {
       const res = await postNotification(event);
       expect(res.statusCode).toBe(500);
-      expect(res.json()).toEqual({ error: 'internal_error', message: 'service bus down' });
+      expect(res.json()).toEqual({ error: 'internal_error', message: 'Internal server error' });
     } finally {
       t.queue.failWith = undefined;
     }
@@ -231,7 +214,6 @@ describe('inbound and outbound processing', () => {
   it('maps the document, signs one notification per subscriber and delivers it as signed', async () => {
     const subA = await subscribe(CLIENT_A, `${subscriber.url.replace('http', 'https')}/a`);
     await subscribe(CLIENT_B, 'https://example.com/placeholder');
-    // Stub secret store: one secret shared by every key, as in the Java stub.
     const secret = Buffer.from((await t.secrets.getSecret(subA.hmac.keyId))!, 'base64');
 
     await postNotification(event);
@@ -257,7 +239,7 @@ describe('inbound and outbound processing', () => {
         hearingId: event.hearingId,
         masterDefendantId: event.defendant.masterDefendantId,
         documentId: mapping!.document_id,
-        documentGeneratedTimestamp: '2024-01-15T09:30:00Z',
+        documentGeneratedTimestamp: '2024-01-15T09:30:00.000Z',
         cases: [{ urn: 'CT98KRYCAP' }, { urn: 'AB75123123' }],
         prisonEmailAddress: 'prison@example.com',
       }),
@@ -269,33 +251,65 @@ describe('inbound and outbound processing', () => {
     const [callback] = subscriber.requests;
     expect(callback!.method).toBe('POST');
     expect(callback!.headers['content-type']).toBe('application/json');
-    expect(callback!.headers.accept).toBe('text/plain, application/json, application/*+json, */*');
+    expect(callback!.headers.accept).toBe('*/*');
     expect(callback!.headers['x-key-id']).toBe(subA.hmac.keyId);
     expect(callback!.headers['x-signature']).toBe(wrapper.signature);
     expect(callback!.body).toBe(payloadJson);
   });
 
-  it('fails the inbound stage while Material has no document yet, so the queue retries', async () => {
+  it('fails the inbound stage with a retryable 404 while Material has no document yet', async () => {
     await postNotification({ ...event, materialId: '00000000-0000-0000-0000-00000000dead' });
     const inbound = t.queue.messages.shift()!;
-    await expect(t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message)).rejects.toThrow(
-      /^404 Not Found/,
-    );
+    const err: unknown = await t.notifications
+      .handleMessage(inbound.queueName, inbound.targetUrl, inbound.message)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpStatusError);
+    expect(isRetryable(err)).toBe(true);
   });
 
-  it('fails an event without custody details, as the Java mapper does', async () => {
+  it('fails an event without custody details permanently, without calling Material', async () => {
     await subscribe('33333333-3333-3333-3333-333333333333', 'https://subscriber.example.org/x');
     const { custodyEstablishmentDetails: _omitted, ...defendant } = event.defendant;
     await postNotification({ ...event, defendant });
     const inbound = t.queue.messages.shift()!;
-    await expect(t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message)).rejects.toThrow(
-      'custodyEstablishmentDetails',
+    const err: unknown = await t.notifications
+      .handleMessage(inbound.queueName, inbound.targetUrl, inbound.message)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PermanentError);
+    expect(isRetryable(err)).toBe(false);
+    expect(material.requests).toEqual([]);
+  });
+
+  it('fails an unknown event type permanently at the inbound stage', async () => {
+    const message = JSON.stringify({ ...event, eventType: 'NOT_A_TYPE', payload: {} });
+    const err: unknown = await t.notifications
+      .handleMessage(NOTIFICATIONS_INBOUND_QUEUE, null, message)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PermanentError);
+  });
+
+  it('fails a callback the subscriber refuses with a 4xx permanently, and a 5xx retryably', async () => {
+    const wrapper = JSON.stringify({ keyId: 'k', signature: 's', payload: {} });
+    subscriber.routes.unshift((req) =>
+      req.url === '/refuse' ? { status: 400 } : req.url === '/down' ? { status: 503 } : undefined,
     );
+    try {
+      const refused: unknown = await t.notifications
+        .handleMessage(NOTIFICATIONS_OUTBOUND_QUEUE, `${subscriber.url}/refuse`, wrapper)
+        .catch((e: unknown) => e);
+      expect(isRetryable(refused)).toBe(false);
+      const down: unknown = await t.notifications
+        .handleMessage(NOTIFICATIONS_OUTBOUND_QUEUE, `${subscriber.url}/down`, wrapper)
+        .catch((e: unknown) => e);
+      expect(isRetryable(down)).toBe(true);
+    } finally {
+      subscriber.routes.shift();
+    }
   });
 });
 
 describe('signing for several subscribers', () => {
-  it('fetches the secrets together, queues in subscriber order, and stops at a failure as Java does', async () => {
+  it('fetches the secrets together, queues in subscriber order, and stops at a failure', async () => {
     await subscribe('aaaaaaaa-6666-6666-6666-666666666666', 'https://subscriber.example.org/p1');
     await subscribe('bbbbbbbb-7777-7777-7777-777777777777', 'https://subscriber.example.org/p2');
     const getSecret = t.secrets.getSecret.bind(t.secrets);
@@ -364,17 +378,14 @@ describe('GET /client-subscriptions/{id}/documents/{documentId}', () => {
       headers: { authorization: tokenFor(CLIENT_B) },
     });
     expect(other.statusCode).toBe(403);
-    expect(other.json()).toEqual({
-      error: 'invalid_request',
-      message: 'Access denied: subscription does not belong to this client',
-    });
+    expect(other.json()).toEqual({ error: 'forbidden', message: 'Subscription does not belong to this client' });
 
     const missing = await t.app.inject({
       url: `/client-subscriptions/${sub.clientSubscriptionId}/documents/${MATERIAL_ID}`,
       headers: { authorization: tokenFor(clientId) },
     });
     expect(missing.statusCode).toBe(404);
-    expect(missing.json()).toEqual({ error: 'invalid_request', message: `Document not found: ${MATERIAL_ID}` });
+    expect(missing.json()).toEqual({ error: 'not_found', message: 'Document not found' });
   });
 
   it('refuses a document of an event type the subscription does not cover', async () => {
@@ -386,14 +397,12 @@ describe('GET /client-subscriptions/{id}/documents/{documentId}', () => {
       headers: { authorization: tokenFor(clientId) },
     });
     expect(res.statusCode).toBe(403);
-    expect(res.json<{ message: string }>().message).toBe(
-      'Access denied: subscription does not have access to this document',
-    );
+    expect(res.json()).toEqual({ error: 'forbidden', message: 'Subscription does not have access to this document' });
   });
 });
 
-// The download is streamed when Material declares the length, and read whole when Material sends it
-// chunked, so that the response carries the same Content-Length as Java's (from its byte[]).
+// The download is streamed as Material sends it: with a Content-Length when Material declares one,
+// chunked otherwise.
 describe('document download size', () => {
   const CHUNK = 64 * 1024;
   const part = (fill: number) => Buffer.alloc(CHUNK, fill);
@@ -496,26 +505,78 @@ describe('document download size', () => {
     }
   });
 
-  it.each(['declared', 'chunked'])('sends a %s document with its Content-Length, as Java does', async (variant) => {
-    const { url, clientId } = await documentFor(variant);
+  it('sends a declared document with its Content-Length', async () => {
+    const { url, clientId } = await documentFor('declared');
     const res = await t.app.inject({ url, headers: { authorization: tokenFor(clientId) } });
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-length']).toBe(String(2 * CHUNK));
-    expect(res.headers['transfer-encoding']).toBeUndefined();
     expect(res.rawPayload.equals(Buffer.concat([part(1), part(2)]))).toBe(true);
   });
 
-  it.each(['declared', 'chunked'])(
-    'refuses a %s document over MATERIAL_DOCUMENT_MAX_BYTES (no limit by default)',
-    async (variant) => {
-      const { url, clientId } = await documentFor(variant);
-      const res = await limited.app.inject({ url, headers: { authorization: tokenFor(clientId) } });
-      expect(res.statusCode).toBe(500);
-      expect(res.json()).toEqual({
-        error: 'internal_error',
-        message: `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (${CHUNK})`,
-      });
-      expect(t.config.material.documentMaxBytes).toBe(0);
-    },
-  );
+  it('streams a chunked document chunked, without reading it whole', async () => {
+    const { url, clientId } = await documentFor('chunked');
+    const address = t.app.server.address() as AddressInfo;
+    const res = await request(`http://127.0.0.1:${address.port}${url}`, {
+      headers: { authorization: tokenFor(clientId) },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-length']).toBeUndefined();
+    expect(res.headers['transfer-encoding']).toBe('chunked');
+    expect(Buffer.from(await res.body.arrayBuffer()).equals(Buffer.concat([part(1), part(2)]))).toBe(true);
+  });
+
+  it('refuses a declared document over MATERIAL_DOCUMENT_MAX_BYTES with 500, before sending anything', async () => {
+    const { url, clientId } = await documentFor('declared');
+    const res = await limited.app.inject({ url, headers: { authorization: tokenFor(clientId) } });
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: 'internal_error', message: 'Internal server error' });
+    expect(t.config.material.documentMaxBytes).toBe(0);
+  });
+
+  it('cuts a chunked document off at MATERIAL_DOCUMENT_MAX_BYTES', async () => {
+    const { url, clientId } = await documentFor('chunked');
+    await limited.app.listen({ port: 0, host: '127.0.0.1' });
+    const address = limited.app.server.address() as AddressInfo;
+    const res = await request(`http://127.0.0.1:${address.port}${url}`, {
+      headers: { authorization: tokenFor(clientId) },
+    });
+    expect(res.statusCode).toBe(200);
+    await expect(res.body.arrayBuffer()).rejects.toThrow();
+  });
+});
+
+describe('Material failures on download', () => {
+  async function documentWithMaterial(materialId: string) {
+    const clientId = `88888888-8888-4888-8888-${String(Math.floor(Math.random() * 1e12)).padStart(12, '0')}`;
+    const sub = await subscribe(clientId, 'https://subscriber.example.org/docs');
+    const documentId = crypto.randomUUID();
+    await database.db
+      .insertInto('document_mapping')
+      .values({ document_id: documentId, material_id: materialId, event_type_id: 1, created_at: new Date() })
+      .execute();
+    return t.app.inject({
+      url: `/client-subscriptions/${sub.clientSubscriptionId}/documents/${documentId}`,
+      headers: { authorization: tokenFor(clientId) },
+    });
+  }
+
+  it('answers 404 when Material has no such material, without passing its body on', async () => {
+    const res = await documentWithMaterial('00000000-0000-4000-8000-0000000000ff');
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: 'not_found', message: 'Document content not found' });
+  });
+
+  it('answers 502 when Material fails, with this service’s message', async () => {
+    const failing = '00000000-0000-4000-8000-0000000000fe';
+    material.routes.unshift((req) =>
+      req.url.includes(failing) ? { status: 400, body: 'material internals: stack trace' } : undefined,
+    );
+    try {
+      const res = await documentWithMaterial(failing);
+      expect(res.statusCode).toBe(502);
+      expect(res.json()).toEqual({ error: 'bad_gateway', message: 'Could not fetch the document from Material' });
+    } finally {
+      material.routes.shift();
+    }
+  });
 });

@@ -25,10 +25,10 @@ export function registerTracing(app: FastifyInstance, logger: Logger): void {
     const valid = received !== undefined && isUuid(received);
     context.correlationId = valid ? received.toLowerCase() : randomUUID();
     reply.header(CORRELATION_ID_HEADER, context.correlationId);
-    if (!valid) log.debug({ event: 'correlation_id.generated', received: received ? 'invalid' : 'absent' });
-    requestContext.run(context, () =>
-      done(received && !valid ? new BadRequestError(`${CORRELATION_ID_HEADER} must be a UUID`) : undefined),
-    );
+    requestContext.run(context, () => {
+      if (!valid) log.debug({ event: 'correlation_id.generated', received: received ? 'invalid' : 'absent' });
+      done(received && !valid ? new BadRequestError(`${CORRELATION_ID_HEADER} must be a UUID`) : undefined);
+    });
   });
 }
 

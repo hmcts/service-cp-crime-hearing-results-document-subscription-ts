@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { buildAuditMessage } from '../../src/audit/audit.js';
+import type { buildAuditMessage } from '../../src/platform/audit/audit.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { buildTestApp, type TestApp } from '../helpers/test-app.js';
 import { capturingLogger } from '../helpers/logging.js';
@@ -44,17 +44,17 @@ const create = (body: unknown = validRequest, clientId = CLIENT_A) =>
 const errorOf = (body: string) => JSON.parse(body) as { error: string; message: string };
 
 describe('GET /event-types', () => {
-  it('lists the 41 seeded event types in id order, fields alphabetical', async () => {
+  it('lists the 41 seeded event types in id order, fields in schema order', async () => {
     const res = await t.app.inject({ url: '/event-types', headers: { authorization: tokenFor(CLIENT_A) } });
     expect(res.statusCode).toBe(200);
     const { events } = res.json<{ events: Record<string, string>[] }>();
     expect(events).toHaveLength(41);
     expect(events[0]).toEqual({
-      category: 'REGISTER',
-      displayName: 'Prison court register',
       eventName: 'PRISON_COURT_REGISTER_GENERATED',
+      displayName: 'Prison court register',
+      category: 'REGISTER',
     });
-    expect(Object.keys(events[0]!)).toEqual(['category', 'displayName', 'eventName']);
+    expect(Object.keys(events[0]!)).toEqual(['eventName', 'displayName', 'category']);
     // V1.008's corrected display name.
     expect(events[16]!.displayName).toBe('Custody Warrant on Extradition - Category 2 Territory');
   });
@@ -65,14 +65,16 @@ describe('POST /client-subscriptions', () => {
     const res = await create();
     expect(res.statusCode).toBe(201);
     const body = res.json<Record<string, unknown> & { hmac: { keyId: string; secret: string } }>();
+    // The response schema's order (the spec's).
     expect(Object.keys(body)).toEqual([
       'clientSubscriptionId',
-      'createdAt',
-      'eventTypes',
-      'hmac',
       'notificationEndpoint',
+      'eventTypes',
+      'createdAt',
       'updatedAt',
+      'hmac',
     ]);
+    expect(body.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     expect(body.clientSubscriptionId).toMatch(UUID);
     expect(body.eventTypes).toEqual(['PRISON_COURT_REGISTER_GENERATED', 'WEE_Remand']);
     expect(body.notificationEndpoint).toEqual({ callbackUrl: 'https://client.example.org/events' });
@@ -89,13 +91,13 @@ describe('POST /client-subscriptions', () => {
     const res = await create();
     expect(res.statusCode).toBe(409);
     expect(errorOf(res.body)).toEqual({
-      error: 'invalid_request',
-      message: `subscription already exist with ${first.clientSubscriptionId}`,
+      error: 'conflict',
+      message: `A subscription already exists for this client: ${first.clientSubscriptionId}`,
     });
   });
 
-  // Java answers the loser of this race with 500 and the database's duplicate key message (30 of 30
-  // runs against hrds-java:original); the port answers 409, as for a sequential duplicate.
+  // Java answers the loser of this race with 500 and the database's duplicate key message; this
+  // service answers 409, as for a sequential duplicate.
   it('answers 409, not 500, to the loser of two concurrent creates, and writes one secret', async () => {
     const setSecret = vi.spyOn(t.secrets, 'setSecret');
     const lookups = vi.spyOn(
@@ -116,8 +118,8 @@ describe('POST /client-subscriptions', () => {
           hmac: { keyId: string };
         }>();
         expect(errorOf(loser.body)).toEqual({
-          error: 'invalid_request',
-          message: `subscription already exist with ${clientSubscriptionId}`,
+          error: 'conflict',
+          message: `A subscription already exists for this client: ${clientSubscriptionId}`,
         });
         expect(setSecret.mock.calls.map(([name]) => name)).toEqual([hmac.keyId]);
         const rows = await database.db.selectFrom('client').selectAll().where('client_id', '=', clientId).execute();
@@ -143,9 +145,12 @@ describe('POST /client-subscriptions', () => {
     try {
       const res = await create();
       expect(res.statusCode).toBe(409);
-      expect(errorOf(res.body).message).toBe(`subscription already exist with ${first.clientSubscriptionId}`);
+      expect(errorOf(res.body).message).toBe(
+        `A subscription already exists for this client: ${first.clientSubscriptionId}`,
+      );
       expect(setSecret).not.toHaveBeenCalled();
-      expect(await t.secrets.getSecret('any')).toBe(first.hmac.secret);
+      const [hmac] = await database.db.selectFrom('client_hmac').select('key_id').execute();
+      expect(await t.secrets.getSecret(hmac!.key_id)).toBe(first.hmac.secret);
       expect(await database.db.selectFrom('client_hmac').selectAll().execute()).toHaveLength(1);
     } finally {
       vi.restoreAllMocks();
@@ -157,7 +162,8 @@ describe('POST /client-subscriptions', () => {
     try {
       const res = await create();
       expect(res.statusCode).toBe(500);
-      expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'vault unavailable' });
+      // The cause is logged, not returned.
+      expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'Internal server error' });
       expect(await database.db.selectFrom('client').selectAll().execute()).toEqual([]);
       expect(await database.db.selectFrom('client_hmac').selectAll().execute()).toEqual([]);
       expect((await create()).statusCode).toBe(201);
@@ -197,23 +203,27 @@ describe('POST /client-subscriptions', () => {
         payload: JSON.stringify(validRequest),
       });
 
-    it('deletes the secret, logs it, and answers 500 with the original error', async () => {
+    it('deletes the secret, logs it, and answers 500, logging the original error', async () => {
       failNextCommit();
       const setSecret = vi.spyOn(logged.secrets, 'setSecret');
       const deleteSecret = vi.spyOn(logged.secrets, 'deleteSecret');
       try {
         const res = await postCreate();
         expect(res.statusCode).toBe(500);
-        expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'could not commit' });
+        expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'Internal server error' });
         expect(await database.db.selectFrom('client').selectAll().execute()).toEqual([]);
         const keyId = setSecret.mock.calls[0]![0];
         expect(deleteSecret.mock.calls).toEqual([[keyId]]);
-        const messages = lines().map((line) => `${String(line.level)} ${String(line.message)}`);
-        const deleted = messages.indexOf(
-          `WARN createClientSubscription not committed clientId:${CLIENT_A}; deleted its secret keyId:${keyId}`,
-        );
-        expect(deleted).toBeGreaterThan(-1);
-        expect(messages.indexOf('ERROR Exception could not commit')).toBeGreaterThan(deleted);
+        const events = lines().map((line) => line.event);
+        const deleted = events.indexOf('client_subscription.orphaned_secret_deleted');
+        expect(lines()[deleted]).toMatchObject({ level: 'warn', clientId: CLIENT_A, keyId });
+        const failed = events.indexOf('http.request.failed');
+        expect(failed).toBeGreaterThan(deleted);
+        expect(lines()[failed]).toMatchObject({
+          level: 'error',
+          statusCode: 500,
+          err: { message: 'could not commit' },
+        });
       } finally {
         vi.restoreAllMocks();
       }
@@ -226,14 +236,16 @@ describe('POST /client-subscriptions', () => {
       try {
         const res = await postCreate();
         expect(res.statusCode).toBe(500);
-        expect(errorOf(res.body).message).toBe('could not commit');
+        expect(errorOf(res.body).message).toBe('Internal server error');
         const keyId = setSecret.mock.calls[0]![0];
-        const failure = lines().find((line) => String(line.message).includes('could not delete its secret'));
+        const failure = lines().find((line) => line.event === 'client_subscription.orphaned_secret_delete_failed');
         expect(failure).toMatchObject({
-          level: 'ERROR',
-          message: `createClientSubscription not committed clientId:${CLIENT_A}; could not delete its secret keyId:${keyId}`,
+          level: 'error',
+          clientId: CLIENT_A,
+          keyId,
           err: { message: 'vault unavailable' },
         });
+        expect(lines().at(-1)).toMatchObject({ event: 'http.request.failed', err: { message: 'could not commit' } });
       } finally {
         vi.restoreAllMocks();
       }
@@ -251,65 +263,57 @@ describe('POST /client-subscriptions', () => {
     });
   });
 
+  // Schema validation, before the handler: Fastify's message for the first error.
   it.each([
-    [{ eventTypes: ['WEE_Remand'] }, 'notificationEndpoint is required'],
+    [{ eventTypes: ['WEE_Remand'] }, "body must have required property 'notificationEndpoint'"],
     [
       { ...validRequest, notificationEndpoint: { callbackUrl: 'http://insecure' } },
-      'notificationEndpoint.callbackUrl must be a valid HTTPS URL',
+      'body/notificationEndpoint/callbackUrl must match pattern "^https://.*$"',
     ],
-    [{ ...validRequest, notificationEndpoint: {} }, 'notificationEndpoint.callbackUrl must be a valid HTTPS URL'],
-    [{ ...validRequest, eventTypes: [] }, 'eventTypes must contain at least one value'],
-    [{ notificationEndpoint: validRequest.notificationEndpoint }, 'eventTypes must contain at least one value'],
-    [{ ...validRequest, eventTypes: null }, 'eventTypes must not be null'],
+    [
+      { ...validRequest, notificationEndpoint: {} },
+      "body/notificationEndpoint must have required property 'callbackUrl'",
+    ],
+    [{ ...validRequest, eventTypes: [] }, 'body/eventTypes must NOT have fewer than 1 items'],
+    [{ notificationEndpoint: validRequest.notificationEndpoint }, "body must have required property 'eventTypes'"],
+    [{ ...validRequest, eventTypes: null }, 'body/eventTypes must be array'],
   ])('validates %j', async (body, message) => {
     const res = await create(body);
     expect(res.statusCode).toBe(400);
     expect(errorOf(res.body)).toEqual({ error: 'invalid_request', message });
   });
 
-  it('lists every field error', async () => {
-    const res = await create({ notificationEndpoint: { callbackUrl: 'ftp://x' }, eventTypes: [] });
-    expect(errorOf(res.body).message.split('; ').sort()).toEqual([
-      'eventTypes must contain at least one value',
-      'notificationEndpoint.callbackUrl must be a valid HTTPS URL',
-    ]);
-  });
-
   it('rejects unknown event types, listed in sorted order', async () => {
     const res = await create({ ...validRequest, eventTypes: ['ZZZ', 'WEE_Remand', 'AAA'] });
     expect(res.statusCode).toBe(400);
-    expect(errorOf(res.body).message).toBe('Invalid event type(s): AAA, ZZZ');
+    expect(errorOf(res.body)).toEqual({ error: 'invalid_request', message: 'Unknown event types: AAA, ZZZ' });
   });
 
-  it('answers malformed JSON, a missing body and a wrong content type like Spring', async () => {
-    const malformed = await t.app.inject({
-      method: 'POST',
-      url: '/client-subscriptions',
-      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
-      payload: '{oops',
-    });
+  it('answers malformed JSON, a missing body and a non-JSON body with 400', async () => {
+    const post = (headers: Record<string, string>, payload?: string) =>
+      t.app.inject({
+        method: 'POST',
+        url: '/client-subscriptions',
+        headers: { authorization: tokenFor(CLIENT_A), ...headers },
+        ...(payload !== undefined && { payload }),
+      });
+    const malformed = await post({ 'content-type': 'application/json' }, '{oops');
     expect(malformed.statusCode).toBe(400);
-    expect(errorOf(malformed.body).message).toMatch(/^JSON parse error: /);
+    expect(errorOf(malformed.body).error).toBe('invalid_request');
 
-    const missing = await t.app.inject({
-      method: 'POST',
-      url: '/client-subscriptions',
-      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
-    });
-    expect(missing.statusCode).toBe(400);
-    expect(errorOf(missing.body).message).toMatch(/^Required request body is missing/);
+    const empty = await post({ 'content-type': 'application/json' });
+    expect(empty.statusCode).toBe(400);
+    expect(errorOf(empty.body).error).toBe('invalid_request');
 
-    const text = await t.app.inject({
-      method: 'POST',
-      url: '/client-subscriptions',
-      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'text/plain' },
-      payload: 'x',
-    });
-    expect(text.statusCode).toBe(415);
-    expect(errorOf(text.body)).toEqual({
-      error: 'unsupported_media_type',
-      message: "Content-Type 'text/plain' is not supported",
-    });
+    const none = await post({});
+    expect(errorOf(none.body)).toEqual({ error: 'invalid_request', message: 'body must be object' });
+
+    const text = await post({ 'content-type': 'text/plain' }, 'x');
+    expect(errorOf(text.body)).toEqual({ error: 'invalid_request', message: 'body must be object' });
+
+    const xml = await post({ 'content-type': 'application/xml' }, '<x/>');
+    expect(xml.statusCode).toBe(415);
+    expect(errorOf(xml.body).error).toBe('unsupported_media_type');
   });
 });
 
@@ -333,25 +337,23 @@ describe('GET, PUT and DELETE /client-subscriptions/{id}', () => {
       headers: { authorization: tokenFor(CLIENT_B) },
     });
     expect(res.statusCode).toBe(404);
-    expect(errorOf(res.body)).toEqual({
-      error: 'not_found',
-      message: 'Client not found for the provided clientId and subscriptionId',
-    });
+    expect(errorOf(res.body)).toEqual({ error: 'not_found', message: 'Subscription not found' });
   });
 
-  it('rejects a malformed id with Spring’s conversion message', async () => {
+  it('rejects a malformed id before the handler runs', async () => {
     const res = await t.app.inject({
       url: '/client-subscriptions/abc',
       headers: { authorization: tokenFor(CLIENT_A) },
     });
     expect(res.statusCode).toBe(400);
-    expect(errorOf(res.body).message).toBe(
-      "Method parameter 'clientSubscriptionId': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: abc",
-    );
+    expect(errorOf(res.body)).toEqual({
+      error: 'invalid_request',
+      message: 'params/clientSubscriptionId must match format "uuid"',
+    });
   });
 
-  // A row the Java service wrote: Hibernate stores microseconds, and Java returns them.
-  it('returns the stored timestamps with their microseconds', async () => {
+  // A row the Java service wrote has microseconds; they are returned to the millisecond, in UTC.
+  it('returns the stored timestamps as UTC with milliseconds', async () => {
     const created = (await create()).json<{ clientSubscriptionId: string }>();
     await database.pool.query(
       "UPDATE client SET created_at = '2026-10-31 18:21:30.792429', updated_at = '2026-10-31 18:21:30.792434'",
@@ -361,18 +363,17 @@ describe('GET, PUT and DELETE /client-subscriptions/{id}', () => {
       headers: { authorization: tokenFor(CLIENT_A) },
     });
     expect(res.json()).toMatchObject({
-      createdAt: '2026-10-31T18:21:30.792429Z',
-      updatedAt: '2026-10-31T18:21:30.792434Z',
+      createdAt: '2026-10-31T18:21:30.792Z',
+      updatedAt: '2026-10-31T18:21:30.792Z',
     });
   });
 
-  it('accepts an id that UUID.fromString accepts', async () => {
-    const res = await t.app.inject({
-      url: '/client-subscriptions/1-1-1-1-1',
-      headers: { authorization: tokenFor(CLIENT_A) },
-    });
-    expect(res.statusCode).toBe(404);
-    expect(errorOf(res.body).error).toBe('not_found');
+  it('accepts an upper-case id, and refuses the short forms Java accepts', async () => {
+    const created = (await create()).json<{ clientSubscriptionId: string }>();
+    const get = (id: string) =>
+      t.app.inject({ url: `/client-subscriptions/${id}`, headers: { authorization: tokenFor(CLIENT_A) } });
+    expect((await get(created.clientSubscriptionId.toUpperCase())).statusCode).toBe(200);
+    expect((await get('1-1-1-1-1')).statusCode).toBe(400);
   });
 
   it('looks the subscription up once, and answers 404 before checking the event types', async () => {
@@ -429,11 +430,12 @@ describe('GET, PUT and DELETE /client-subscriptions/{id}', () => {
     expect(again.statusCode).toBe(404);
   });
 
-  // Spring ignores a DELETE's body and content type; Fastify parsed it (400 for an empty JSON body).
+  // No DELETE reads a body; one sent with a content type is not parsed (Fastify would answer 400 for
+  // an empty JSON body).
   it.each([
     ['an empty JSON body', 'application/json', undefined],
     ['a body that is not JSON', 'text/plain', 'not json'],
-  ])('ignores a delete with %s, as Java does', async (_name, contentType, payload) => {
+  ])('ignores a delete with %s', async (_name, contentType, payload) => {
     const created = (await create()).json<{ clientSubscriptionId: string }>();
     const res = await t.app.inject({
       method: 'DELETE',
@@ -470,11 +472,11 @@ describe('POST /client-subscriptions/{id}/secret/rotate', () => {
     expect(wrong.statusCode).toBe(404);
     expect(errorOf(wrong.body)).toEqual({
       error: 'not_found',
-      message: 'Provided keyId does not match the current key for this subscription',
+      message: 'keyId does not match the key of this subscription',
     });
     const missing = await t.app.inject({ method: 'POST', url, headers, payload: {} });
     expect(missing.statusCode).toBe(400);
-    expect(errorOf(missing.body).message).toBe('keyId must not be null');
+    expect(errorOf(missing.body).message).toBe("body must have required property 'keyId'");
   });
 });
 
@@ -509,35 +511,58 @@ describe('auditing', () => {
     expect(response.content).toMatchObject({ eventType: 'RESPONSE', responseStatus: 200 });
   });
 
-  it('audits a correlation id UUID.fromString accepts in its canonical form', async () => {
+  it('audits and echoes an upper-case correlation id in lower case', async () => {
     const res = await t.app.inject({
       url: '/event-types',
-      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': '1-1-1-1-1' },
+      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': 'B5C0AD7E-4B4F-4D5F-9D6A-111111111111' },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.headers['x-correlation-id']).toBe('1-1-1-1-1');
+    expect(res.headers['x-correlation-id']).toBe('b5c0ad7e-4b4f-4d5f-9d6a-111111111111');
     const [request] = t.audit.messages as { content: { correlationId: string } }[];
-    expect(request!.content.correlationId).toBe('00000001-0001-0001-0001-000000000001');
+    expect(request!.content.correlationId).toBe('b5c0ad7e-4b4f-4d5f-9d6a-111111111111');
   });
 
-  it('refuses an invalid correlation id on an audited route with 403', async () => {
+  it.each(['not-a-uuid', '1-1-1-1-1'])('refuses the correlation id %s with 400, before auditing', async (id) => {
     const res = await t.app.inject({
       url: '/event-types',
-      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': 'not-a-uuid' },
+      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': id },
     });
-    expect(res.statusCode).toBe(403);
-    expect(res.headers['content-type']).toMatch(/^text\/plain/);
-    expect(res.body).toBe('X-Correlation-Id is not a valid UUID');
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'invalid_request', message: 'X-Correlation-Id must be a UUID' });
+    expect(res.headers['x-correlation-id']).toMatch(UUID);
     expect(t.audit.messages).toEqual([]);
   });
 
-  it('refuses the unannotated hearing-events route, as the audit library does', async () => {
+  it('treats an empty correlation id as absent', async () => {
+    const res = await t.app.inject({
+      url: '/event-types',
+      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': '' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-correlation-id']).toMatch(UUID);
+  });
+
+  it('refuses a route not configured for auditing', async () => {
     const res = await t.app.inject({
       url: `/client-subscriptions/${CLIENT_A}/hearing-events/${CLIENT_B}`,
       headers: { authorization: tokenFor(CLIENT_A) },
     });
     expect(res.statusCode).toBe(403);
-    expect(res.body).toBe('No @AuditDetail annotation on handler');
+    expect(res.json()).toEqual({ error: 'forbidden', message: 'This route is not configured for auditing' });
+  });
+
+  it('answers the hearing-events route with 501 when auditing is off', async () => {
+    const unaudited = await buildTestApp(database, { audit: false });
+    try {
+      const res = await unaudited.app.inject({
+        url: `/client-subscriptions/${CLIENT_A}/hearing-events/${CLIENT_B}`,
+        headers: { authorization: tokenFor(CLIENT_A) },
+      });
+      expect(res.statusCode).toBe(501);
+      expect(res.json()).toEqual({ error: 'not_implemented', message: 'Not implemented' });
+    } finally {
+      await unaudited.close();
+    }
   });
 
   it('still serves the request when the broker is down, unless block-on-failure is set', async () => {
@@ -552,8 +577,7 @@ describe('auditing', () => {
 });
 
 // What a client gets when the REQUEST message was sent, the write committed, and then the RESPONSE
-// message failed. Kept as Java does it (README, "Known issues in both services"); the same requests
-// against hrds-java:original, with a broker that refused the RESPONSE message, gave the same answers.
+// message failed: 403, as in Java (README, "Known issues"), now with the standard error body.
 describe('a failed RESPONSE audit message after a committed write, with AUDIT_BLOCK_ON_FAILURE=true', () => {
   let blocking: TestApp;
   beforeAll(async () => {
@@ -583,8 +607,7 @@ describe('a failed RESPONSE audit message after a committed write, with AUDIT_BL
   };
   const expectRefused = (res: Awaited<ReturnType<typeof send>>) => {
     expect(res.statusCode).toBe(403);
-    expect(res.headers['content-type']).toMatch(/^text\/plain/);
-    expect(res.body).toBe('Audit failure');
+    expect(res.json()).toEqual({ error: 'forbidden', message: 'Audit failure' });
     expect(blocking.audit.messages.map((m) => (m as { content: { eventType: string } }).content.eventType)).toEqual([
       'REQUEST',
     ]);
@@ -615,7 +638,7 @@ describe('a failed RESPONSE audit message after a committed write, with AUDIT_BL
 
     const retry = await send('POST', '/client-subscriptions', validRequest);
     expect(retry.statusCode).toBe(409);
-    expect(errorOf(retry.body).message).toBe(`subscription already exist with ${row!.subscription_id}`);
+    expect(errorOf(retry.body).message).toBe(`A subscription already exists for this client: ${row!.subscription_id}`);
     // Without the key id the client cannot rotate to a secret it knows.
     const rotate = await send('POST', `/client-subscriptions/${row!.subscription_id}/secret/rotate`, {
       keyId: 'kid-v1-unknown',
@@ -662,9 +685,7 @@ describe('a failed RESPONSE audit message after a committed write, with AUDIT_BL
     expect(retry.statusCode).toBe(404);
   });
 
-  // With the default (false) the port returns the handler's response. Java runs the handler again
-  // on a request body it has already read: create, update and rotate answer 400 "Required request
-  // body is missing: ..." after committing, and delete answers 404 (README, deliberate differences).
+  // With the default (false) the client gets the handler's response (Java runs the handler again).
   it('with the default (false) the client gets the committed response', async () => {
     t.audit.messages.length = 0;
     t.audit.failAfter = 1;
@@ -679,8 +700,9 @@ describe('a failed RESPONSE audit message after a committed write, with AUDIT_BL
   });
 });
 
-// The dashboards count GlobalExceptionHandler lines by their text (support/dashboard-kql).
-describe('error log lines', () => {
+// One structured event per error: http.request.rejected at warn for a 4xx, without a stack;
+// http.request.failed at error for a 5xx, with it.
+describe('error log events', () => {
   const { logger, lines } = capturingLogger();
   let logged: TestApp;
   beforeAll(async () => {
@@ -688,7 +710,7 @@ describe('error log lines', () => {
   });
   afterAll(() => logged.close());
 
-  const errorLines = () => lines().filter((line) => line.logger_name === 'GlobalExceptionHandler');
+  const errorLines = () => lines().filter((line) => line.component === 'http');
   const post = (body: unknown, clientId = CLIENT_A) =>
     logged.app.inject({
       method: 'POST',
@@ -697,7 +719,7 @@ describe('error log lines', () => {
       payload: typeof body === 'string' ? body : JSON.stringify(body),
     });
 
-  it('logs each error as the Java handler does, without a stack for a 4xx', async () => {
+  it('logs each 4xx with its status, code and reason, without a stack', async () => {
     const first = (await post(validRequest)).json<{ clientSubscriptionId: string }>();
     await post(validRequest);
     await post({ ...validRequest, eventTypes: ['ZZZ'] }, CLIENT_B);
@@ -707,27 +729,41 @@ describe('error log lines', () => {
     });
     await post({ ...validRequest, eventTypes: [] }, CLIENT_B);
 
-    expect(errorLines().map((line) => [line.level, line.message, 'err' in line])).toEqual([
+    expect(
+      errorLines().map((line) => [line.level, line.event, line.statusCode, line.code, line.reason, 'err' in line]),
+    ).toEqual([
       [
-        'ERROR',
-        `ResponseStatusException: 409 CONFLICT "subscription already exist with ${first.clientSubscriptionId}"`,
+        'warn',
+        'http.request.rejected',
+        409,
+        'conflict',
+        `A subscription already exists for this client: ${first.clientSubscriptionId}`,
         false,
       ],
-      ['ERROR', 'IllegalArgumentException: Invalid event type(s): ZZZ', false],
-      ['ERROR', 'NotFoundException Client not found for the provided clientId and subscriptionId', false],
-      ['ERROR', 'Validation failed: eventTypes must contain at least one value', false],
+      ['warn', 'http.request.rejected', 400, 'invalid_request', 'Unknown event types: ZZZ', false],
+      ['warn', 'http.request.rejected', 404, 'not_found', 'Subscription not found', false],
+      [
+        'warn',
+        'http.request.rejected',
+        400,
+        'invalid_request',
+        'body/eventTypes must NOT have fewer than 1 items',
+        false,
+      ],
     ]);
+    expect(errorLines()[0]).toMatchObject({ method: 'POST', path: '/client-subscriptions' });
   });
 
-  it('logs an unknown path at DEBUG', async () => {
+  it('logs an unknown path at debug', async () => {
     const res = await logged.app.inject({ url: '/actuator/env' });
     expect(res.statusCode).toBe(404);
-    expect(errorLines().at(-1)).toMatchObject({ level: 'DEBUG', message: 'No resource found for actuator/env' });
+    expect(res.json()).toEqual({ error: 'not_found', message: 'Route not found' });
+    expect(errorLines().at(-1)).toMatchObject({ level: 'debug', event: 'http.route.not_found', path: '/actuator/env' });
   });
 
-  it('answers a body over 1 MiB with 413, not 500', async () => {
+  it('answers a body over 1 MiB with 413', async () => {
     const res = await post(JSON.stringify({ ...validRequest, padding: 'x'.repeat(1_100_000) }));
     expect(res.statusCode).toBe(413);
-    expect(errorOf(res.body)).toEqual({ error: 'invalid_request', message: 'Request body is too large' });
+    expect(errorOf(res.body)).toEqual({ error: 'payload_too_large', message: 'Request body is too large' });
   });
 });

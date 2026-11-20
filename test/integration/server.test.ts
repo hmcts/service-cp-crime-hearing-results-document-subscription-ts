@@ -59,13 +59,14 @@ describe('bootstrap', () => {
     proc.emit('SIGTERM');
     expect(await proc.exited).toBe(0);
 
-    const messages = lines().map((line) => String(line.message));
-    const at = (text: string) => messages.findIndex((message) => message.includes(text));
-    expect(at('Successfully applied 16 migrations')).toBeGreaterThan(-1);
-    expect(at('Successfully applied 16 migrations')).toBeLessThan(at('skipping queue initialisation'));
-    expect(at('skipping queue initialisation')).toBeLessThan(at(`listening on 127.0.0.1:${port}`));
-    expect(at('Received SIGTERM, shutting down')).toBeGreaterThan(at(`listening on 127.0.0.1:${port}`));
-    expect(lines().filter((line) => line.level === 'ERROR' || line.level === 'FATAL')).toEqual([]);
+    const events = lines().map((line) => String(line.event));
+    const at = (event: string) => events.indexOf(event);
+    expect(lines()[at('db.migration.completed')]).toMatchObject({ applied: 16, total: 16 });
+    expect(at('db.migration.completed')).toBeLessThan(at('servicebus.start.skipped'));
+    expect(at('servicebus.start.skipped')).toBeLessThan(at('service.started'));
+    expect(lines()[at('service.started')]).toMatchObject({ host: '127.0.0.1', port });
+    expect(at('service.stopping')).toBeGreaterThan(at('service.started'));
+    expect(lines().filter((line) => line.level === 'error' || line.level === 'fatal')).toEqual([]);
     // Review item 25: neither the default Service Bus connection strings nor the database URL and
     // credentials appear in any line.
     const text = JSON.stringify(lines());

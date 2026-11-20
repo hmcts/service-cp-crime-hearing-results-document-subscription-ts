@@ -1,41 +1,24 @@
 import type { ServiceBusAdministrationClient, ServiceBusClient, ServiceBusReceivedMessage } from '@azure/service-bus';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HttpStatusError } from '../../src/clients/http.js';
 import { loadConfig } from '../../src/config.js';
-import { namedLogger } from '../../src/logger.js';
+import { HttpStatusError } from '../../src/platform/http/client.js';
+import { componentLogger } from '../../src/platform/logging.js';
 import {
   NOTIFICATIONS_INBOUND_QUEUE,
   NOTIFICATIONS_OUTBOUND_QUEUE,
   type WrappedMessage,
-} from '../../src/servicebus/queues.js';
-import { ServiceBus, type MessageHandler } from '../../src/servicebus/service-bus.js';
+} from '../../src/platform/servicebus/queues.js';
+import { ServiceBus, type MessageHandler } from '../../src/platform/servicebus/service-bus.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { capturingLogger } from '../helpers/logging.js';
 import { startStubServer, type StubServer } from '../helpers/stub-server.js';
 import { buildTestApp, type TestApp } from '../helpers/test-app.js';
 import { unverifiedToken } from '../helpers/tokens.js';
 
-// The log lines the Java service's KQL alerts, charts and dashboards (support/*-kql in the Java
-// repository) match on, emitted by running the paths that write them. Java's
-// KqlLogMessageContractTest checks the same nine fragments by searching its source; this test runs
-// the code instead, so that a refactor that drops or rewords a line fails here. The queries match
-// with `LogMessage contains`, on the whole JSON line; several also parse the message text.
-
-// From KqlLogMessageContractTest.kqlLogMessageContracts(): fragment, Java class.
-const JAVA_CONTRACT = [
-  ['Received notification request from Progression/HearingNows', 'NotificationController'],
-  ['Received notification request', 'NotificationController'],
-  ['handleMessage', 'ServiceBusProcessorService'],
-  ['processInboundEvent', 'NotificationService'],
-  ['handleMessage FAILED FINALLY', 'ServiceBusProcessorService'],
-  ['handleError unexpected error on', 'ServiceBusProcessorService'],
-  ['Sending notification', 'CallbackClient'],
-  ['failureCount:', 'ServiceBusProcessorService'],
-  ['duplicate subscription request', 'SubscriptionValidationService'],
-] as const;
-
-// Matched by the dashboard queries (support/dashboard-kql), which the Java contract does not cover.
-const DASHBOARD_FRAGMENTS = ['getDocument request', 'Sending notification to', 'processInboundEvent eventId'];
+// The structured events that replace the log lines the Java service's KQL alerts, charts and
+// dashboards (support/*-kql in the Java repository) match on. IDIOMATIC.md maps each old fragment to
+// the event and fields here, so that the queries can be rewritten. The test runs the paths that
+// write them, so a refactor that drops or renames an event, or a field a query reads, fails here.
 
 const CLIENT = '11111111-1111-1111-1111-111111111111';
 const MATERIAL_ID = '6c198796-08bb-4803-b456-fa0c29ca6021';
@@ -56,7 +39,7 @@ const event = {
 
 const capture = capturingLogger();
 const lines = () => capture.lines();
-const messages = () => lines().map((line) => String(line.message));
+const withEvent = (name: string) => lines().filter((line) => line.event === name);
 
 let database: TestDatabase;
 let material: StubServer;
@@ -107,7 +90,7 @@ beforeAll(async () => {
   const outbound = t.queue.messages.shift()!;
   await t.notifications.handleMessage(outbound.queueName, `${subscriber.url}/cb`, outbound.message);
 
-  // A document request for a subscription that is not the caller's: a ResponseStatusException 403.
+  // A document request for a subscription that is not the caller's: a 403.
   const [mapping] = await database.db.selectFrom('document_mapping').select('document_id').execute();
   const document = await t.app.inject({
     url: `/client-subscriptions/${CLIENT}/documents/${mapping!.document_id}`,
@@ -141,7 +124,7 @@ async function runProcessor(): Promise<void> {
     listQueues: async function* () {},
     queueExists: () => Promise.resolve(true),
   };
-  const serviceBus = new ServiceBus(config.serviceBus, 'unused', namedLogger(capture.logger, 'ServiceBusService'), {
+  const serviceBus = new ServiceBus(config.serviceBus, 'unused', componentLogger(capture.logger, 'servicebus'), {
     client: client as unknown as ServiceBusClient,
     admin: admin as unknown as ServiceBusAdministrationClient,
   });
@@ -159,13 +142,15 @@ async function runProcessor(): Promise<void> {
     const message = { body: Buffer.from(JSON.stringify(wrapped)) } as ServiceBusReceivedMessage;
     return subscriptions.get(queueName)!.processMessage(message);
   };
-  // Material has no document yet (404), then any other failure, on each queue; the second is the
-  // last try, so the message is given up.
+  // Material has no document yet (404), then any other failure on the last try, so the message is
+  // given up, then a permanent failure (a 400) on the first try, on each queue.
   for (const queueName of [NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE]) {
-    failures.push(new HttpStatusError(404, ''));
+    failures.push(new HttpStatusError(404, '', 'material'));
     await deliver(queueName, 0);
     failures.push(new Error('callback refused'));
     await expect(deliver(queueName, 2)).rejects.toThrow('callback refused');
+    failures.push(new HttpStatusError(400, '', 'subscriber'));
+    await expect(deliver(queueName, 0)).rejects.toThrow('answered 400');
     await subscriptions.get(queueName)!.processError({ error: new Error('lock lost') });
   }
 }
@@ -178,75 +163,111 @@ interface ServiceBusReceiverStub {
   close(): Promise<void>;
 }
 
-describe('KQL log fragments', () => {
-  it.each(JAVA_CONTRACT)('"%s" (Java %s) is still logged', (fragment) => {
-    expect(messages().some((message) => message.includes(fragment))).toBe(true);
+describe('structured log events', () => {
+  it('every line has an ISO-8601 time, a lower-case level and an event name', () => {
+    expect(lines().length).toBeGreaterThan(10);
+    for (const line of lines()) {
+      expect(line.time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      expect(['debug', 'info', 'warn', 'error', 'fatal']).toContain(line.level);
+      expect(line.event).toMatch(/^[a-z_]+(\.[a-z_]+)+$/);
+      expect(line).not.toHaveProperty('message');
+      expect(line).not.toHaveProperty('logger_name');
+    }
   });
 
-  it.each(DASHBOARD_FRAGMENTS)('"%s" (dashboards) is still logged', (fragment) => {
-    expect(messages().some((message) => message.includes(fragment))).toBe(true);
-  });
-
-  // The failure-count alerts and charts need "failureCount:" and the queue name in one message, and
-  // extract the count with failureCount:(\d+) (Java's
-  // failure_count_log_statements_should_include_queue_name_so_inbound_outbound_alerts_can_match).
-  it('logs failureCount:<n> with the queue name, for both queues and both kinds of failure', () => {
-    const failureLines = lines().filter((line) => String(line.message).includes('failureCount:'));
-    const seen = failureLines.map((line) => {
-      const message = String(line.message);
-      const queue = message.includes('notifications.inbound') ? 'inbound' : 'outbound';
-      expect(message).toContain(queue === 'inbound' ? NOTIFICATIONS_INBOUND_QUEUE : NOTIFICATIONS_OUTBOUND_QUEUE);
-      return `${queue} ${String(line.level)} ${/failureCount:(\d+)/.exec(message)![1]}`;
-    });
-    expect(seen).toEqual(['inbound WARN 1', 'inbound ERROR 3', 'outbound WARN 1', 'outbound ERROR 3']);
-  });
-
-  it('logs handleMessage FAILED FINALLY at ERROR, once per message given up', () => {
-    const finals = lines().filter((line) => line.message === 'handleMessage FAILED FINALLY');
-    expect(finals.map((line) => line.level)).toEqual(['ERROR', 'ERROR']);
-  });
-
-  // dlq-failures-by-queue-by-day: handleError unexpected error on (\S+) moving to DLQ.
-  it('logs the processor error with the queue name the DLQ chart extracts', () => {
-    const queues = lines()
-      .filter((line) => line.level === 'ERROR')
-      .map((line) => /handleError unexpected error on (\S+) moving to DLQ/.exec(String(line.message))?.[1])
-      .filter(Boolean);
-    expect(queues).toEqual([NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE]);
-  });
-
-  // incoming-events-by-type: eventType: (\S+); outbound-events-by-type: processInboundEvent eventId,
-  // then eventType:(\S+).
-  it('logs the event type where the two by-type dashboards extract it', () => {
-    const incoming = messages().find((message) => message.includes('Received notification request from'));
-    expect(/eventType: (\S+)/.exec(incoming!)?.[1]).toBe(event.eventType);
-    const processed = messages().find((message) => message.includes('processInboundEvent eventId'));
-    expect(/eventType:(\S+)/.exec(processed!)?.[1]).toBe(event.eventType);
-  });
-
-  it('logs the inbound stage with the Java lines and logger names, in order', () => {
-    const inbound = lines()
-      .filter((line) =>
-        ['ServiceBusHandlers', 'NotificationManager', 'NotificationService', 'MaterialService'].includes(
-          String(line.logger_name),
-        ),
-      )
-      .map((line) => `${String(line.logger_name)}: ${String(line.message).replace(/[0-9a-f-]{36}/g, '<id>')}`);
-    expect(inbound.slice(0, 7)).toEqual([
-      'ServiceBusHandlers: handleMessageType hrds.notifications.inbound eventId:<id>',
-      'NotificationManager: processNotification eventId:<id> materialId:<id>',
-      `NotificationService: processInboundEvent eventId:<id> materialId:<id> eventType:${event.eventType}`,
-      'MaterialService: getMaterialMetadata materialId:<id>',
-      'NotificationService: processInboundEvent complete eventId:<id> documentId:<id>',
-      'NotificationManager: processNotification complete eventId:<id> documentId:<id>',
-      'ServiceBusHandlers: handleMessageType completed OK',
+  // Was "Received notification request from Progression/HearingNows Service ... eventType: X".
+  it('notification.received, with the event type as a field', () => {
+    expect(withEvent('notification.received')).toEqual([
+      expect.objectContaining({
+        level: 'info',
+        component: 'notifications',
+        eventType: event.eventType,
+        eventId: event.eventId,
+        materialId: MATERIAL_ID,
+        hearingId: event.hearingId,
+      }),
     ]);
   });
 
-  // error-rate-by-hour and todays-summary count error lines containing ResponseStatusException.
-  it('logs a ResponseStatusException at ERROR', () => {
+  // Was "processInboundEvent eventId:... eventType:X" (outbound-events-by-type).
+  it('notification.inbound.processing and .processed, with the event type and the document id', () => {
+    expect(withEvent('notification.inbound.processing')).toEqual([
+      expect.objectContaining({ eventType: event.eventType, eventId: event.eventId, materialId: MATERIAL_ID }),
+    ]);
+    expect(withEvent('notification.inbound.processed')).toEqual([
+      expect.objectContaining({
+        eventType: event.eventType,
+        subscriberCount: 1,
+        queued: 1,
+        documentId: expect.any(String) as unknown,
+      }),
+    ]);
+  });
+
+  // Was "Sending notification to <url>".
+  it('callback.sending and callback.delivered, with the target', () => {
+    const target = `${subscriber.url}/cb`;
+    expect(withEvent('callback.sending')).toEqual([expect.objectContaining({ component: 'callbacks', target })]);
+    expect(withEvent('callback.delivered')).toEqual([expect.objectContaining({ target, statusCode: 202 })]);
+  });
+
+  // Was "duplicate subscription request" (amp-hrds-duplicate-subscription alert).
+  it('client_subscription.duplicate, at warn', () => {
+    expect(withEvent('client_subscription.duplicate')).toEqual([
+      expect.objectContaining({ level: 'warn', clientId: CLIENT, subscriptionId: expect.any(String) as unknown }),
+    ]);
+    expect(withEvent('client_subscription.created')).toHaveLength(1);
+  });
+
+  // Was "getDocument request".
+  it('document.requested', () => {
+    expect(withEvent('document.requested')).toEqual([expect.objectContaining({ level: 'info', clientId: CLIENT })]);
+  });
+
+  // Was "ResponseStatusException" at ERROR (error-rate-by-hour, todays-summary).
+  it('http.request.rejected for a 4xx, with status and code', () => {
+    expect(withEvent('http.request.rejected')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ level: 'warn', statusCode: 409, code: 'conflict' }),
+        expect.objectContaining({ level: 'warn', statusCode: 403, code: 'forbidden' }),
+      ]),
+    );
+  });
+
+  // Was "handleMessage <queue> failureCount:<n> of <max> tries ..." (failure-count charts and the
+  // failureCount:6 alerts) and "handleMessage FAILED FINALLY" (dlq-failures-by-day).
+  it('servicebus.message.failed and .dead_lettered, with the queue and the failure count', () => {
+    const failed = lines().filter((line) => String(line.event).startsWith('servicebus.message.'));
     expect(
-      lines().some((line) => line.level === 'ERROR' && String(line.message).startsWith('ResponseStatusException: 403')),
-    ).toBe(true);
+      failed
+        .filter((line) => line.event !== 'servicebus.message.sent')
+        .map(
+          (line) =>
+            `${String(line.event)} ${String(line.queue)} ${String(line.level)} ${String(line.failureCount)} ${String(line.cause)}`,
+        ),
+    ).toEqual([
+      `servicebus.message.failed ${NOTIFICATIONS_INBOUND_QUEUE} warn 1 undefined`,
+      `servicebus.message.dead_lettered ${NOTIFICATIONS_INBOUND_QUEUE} error 3 max_tries`,
+      `servicebus.message.dead_lettered ${NOTIFICATIONS_INBOUND_QUEUE} error 1 permanent`,
+      `servicebus.message.failed ${NOTIFICATIONS_OUTBOUND_QUEUE} warn 1 undefined`,
+      `servicebus.message.dead_lettered ${NOTIFICATIONS_OUTBOUND_QUEUE} error 3 max_tries`,
+      `servicebus.message.dead_lettered ${NOTIFICATIONS_OUTBOUND_QUEUE} error 1 permanent`,
+    ]);
+    expect(withEvent('servicebus.message.failed')[0]).toMatchObject({ statusCode: 404, retryable: true, maxTries: 3 });
+  });
+
+  // Was "handleError unexpected error on <queue> moving to DLQ" (dlq-failures-by-queue-by-day).
+  it('servicebus.processor.error, with the queue', () => {
+    expect(withEvent('servicebus.processor.error').map((line) => [line.level, line.queue])).toEqual([
+      ['error', NOTIFICATIONS_INBOUND_QUEUE],
+      ['error', NOTIFICATIONS_OUTBOUND_QUEUE],
+    ]);
+  });
+
+  // Was the X-Correlation-Id field, which the trace queries read.
+  it('carries the correlation id of the message being processed', () => {
+    for (const line of withEvent('servicebus.message.dead_lettered')) {
+      expect(line.correlationId).toBe('4c1d2b0a-6f1a-4b8f-9f39-0e7c2b014a1c');
+    }
   });
 });
