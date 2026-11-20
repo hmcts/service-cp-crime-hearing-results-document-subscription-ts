@@ -1,0 +1,11 @@
+impl,run,startup_ms,idle_mib,idle_current_mib,peak_mib
+ts-idiomatic,1,2618,59.6,59.6,60.5
+ts-idiomatic,2,2589,59.6,59.6,60.7
+ts-idiomatic,3,2779,59.5,59.5,61.3
+ts-idiomatic,4,2453,59.1,59.1,60.0
+ts-idiomatic,5,2616,59.5,59.5,60.6
+ts-parity,1,2147,52.8,52.8,54.4
+ts-parity,2,2028,52.7,52.7,53.7
+ts-parity,3,2050,52.8,52.8,54.0
+ts-parity,4,2117,52.7,52.7,53.8
+ts-parity,5,2066,52.9,52.9,54.7

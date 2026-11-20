@@ -1,0 +1,45 @@
+NOTICE:  database "bench_ts_idiomatic" does not exist, skipping
+ts-idiomatic,1,2618,59.6,59.6,60.5
+ts-idiomatic,2,2589,59.6,59.6,60.7
+ts-idiomatic,3,2779,59.5,59.5,61.3
+ts-idiomatic,4,2453,59.1,59.1,60.0
+ts-idiomatic,5,2616,59.5,59.5,60.6
+ts-idiomatic,health,6416,6.67,11.01,15.67,0,0,68.3,68.3,68.6
+ts-idiomatic,health,7305,5.99,8.56,12.15,0,0,70.3,70.7,71.3
+ts-idiomatic,health,5029,9.75,12.1,14.9,0,0,69.1,68.9,71.3
+ts-idiomatic,event-types,1447,32.91,44.86,115.49,0,0,80.5,80.5,81.0
+ts-idiomatic,event-types,1329,35.39,44.5,121.35,0,0,80.5,80.5,81.0
+ts-idiomatic,event-types,1270,36.46,44.99,126.71,0,0,80.2,80.5,81.0
+ts-idiomatic,get-subscription,1337,30.16,51.33,107.19,0,0,79.2,79.2,81.0
+ts-idiomatic,get-subscription,1618,27.46,33.45,84.49,0,0,79.1,79.2,81.0
+ts-idiomatic,get-subscription,1121,42.9,58.21,144.09,0,0,79.1,79.1,81.0
+ts-idiomatic,create,665,67.21,79.11,142.09,0,0,89.1,89.0,89.9
+ts-idiomatic,create,694,64.32,75.14,143.37,0,0,93.7,94.0,94.7
+ts-idiomatic,create,560,71.11,118.15,219.5,0,0,99.4,99.4,100.9
+NOTICE:  database "bench_ts_parity" does not exist, skipping
+ts-parity,1,2147,52.8,52.8,54.4
+ts-parity,2,2028,52.7,52.7,53.7
+ts-parity,3,2050,52.8,52.8,54.0
+ts-parity,4,2117,52.7,52.7,53.8
+ts-parity,5,2066,52.9,52.9,54.7
+ts-parity,health,6759,6.37,10.3,14.77,0,0,62.9,62.9,64.1
+ts-parity,health,6806,6.54,9.54,12.29,0,0,63.6,63.6,65.8
+ts-parity,health,6656,6.7,9.77,12.83,0,0,63.6,63.6,65.8
+ts-parity,event-types,1490,28.33,43.93,100.41,0,0,72.8,72.7,73.6
+ts-parity,event-types,1471,29.02,43.97,86.85,0,0,72.9,73.3,73.6
+ts-parity,event-types,1302,32.56,50.99,108.22,0,0,72.4,72.6,73.6
+ts-parity,get-subscription,1065,40.76,59.89,110.82,0,0,71.8,71.8,73.6
+ts-parity,get-subscription,1084,39.83,58.19,110.4,0,0,71.6,71.6,73.6
+ts-parity,get-subscription,1069,40.42,61.08,111.31,0,0,71.4,71.6,73.6
+ts-parity,create,405,124.3,160.48,211.41,0,0,73.6,73.5,74.8
+ts-parity,create,573,76.8,108.01,155.84,0,0,72.3,72.2,74.8
+ts-parity,create,550,79.94,113.95,154.99,0,0,72.6,72.5,74.8
+Results in bench-results/2026-11-20-idiomatic/cpu1
+ts-idiomatic,1,1702,60.5,60.5,62.2
+ts-idiomatic,2,1828,60.5,60.5,61.8
+error: no such object: bench-app
+cat: /sys/fs/cgroup/system.slice/docker-.scope/memory.current: No such file or directory
+awk: cannot open "/sys/fs/cgroup/system.slice/docker-.scope/memory.stat" (No such file or directory)
+awk: cannot open "/sys/fs/cgroup/system.slice/docker-.scope/memory.current" (No such file or directory)
+awk: cannot open "/sys/fs/cgroup/system.slice/docker-.scope/memory.peak" (No such file or directory)
+ts-idiomatic,3,1687,,,
