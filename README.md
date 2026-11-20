@@ -1,5 +1,12 @@
 # service-cp-crime-hearing-results-document-subscription (TypeScript)
 
+> **Branch `idiomatic`.** This branch is the service as a TypeScript team would write it after
+> cut-over, with no need to match the Java service: schema validation, structured log events,
+> categorised retries and a module layout. What changed, the behaviour differences from Java and
+> the measurements are in [IDIOMATIC.md](IDIOMATIC.md). The rest of this README describes the
+> parity port on `companion-review-fixes`; where it names files (`src/validation.ts`, `src/time.ts`,
+> `src/uuid.ts`, `src/http/...`) or Java-identical behaviour, IDIOMATIC.md says what replaced them.
+
 A TypeScript port of the Common Platform Java service that lets consumers subscribe to hearing
 result documents (for example prison court registers). It implements the same API contract
 (`api-cp-crime-hearing-results-document-subscription` 2.0.14, in `openapi/`), uses the same
