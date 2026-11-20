@@ -211,9 +211,13 @@ async function check() {
     const { hmac } = (await res.json()) as { hmac: { keyId: string; secret: string } };
     secrets.set(hmac.keyId, Buffer.from(hmac.secret, 'base64'));
   }
-  // The stub secret store keeps one secret for every key id: the last one created.
-  const last = [...secrets.values()].at(-1)!;
-  for (const key of secrets.keys()) secrets.set(key, last);
+  // The Java service's stub secret store (and the parity port's) keeps one secret for every key id:
+  // the last one created. The idiomatic variant's keeps one per key id. SHARED_STUB_SECRET=false
+  // checks each signature against its own key's secret.
+  if (process.env.SHARED_STUB_SECRET !== 'false') {
+    const last = [...secrets.values()].at(-1)!;
+    for (const key of secrets.keys()) secrets.set(key, last);
+  }
 
   const runs: RunResult[] = [];
   for (let run = 1; run <= RUNS; run++) {

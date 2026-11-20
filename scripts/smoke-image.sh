@@ -58,6 +58,7 @@ echo "$created" | jq -e '.hmac.keyId | startswith("kid-v1-")' >/dev/null || fail
 curl -sf -H "$AUTH" "$BASE/client-subscriptions/$id" | jq -e --arg id "$id" '.clientSubscriptionId == $id' >/dev/null ||
   fail "GET /client-subscriptions/$id failed"
 
-# Every request above was audited; a failure to reach Artemis is logged as "Audit failed".
-if docker logs "$NAME" 2>&1 | grep -q 'Audit failed'; then fail "audit messages were not sent"; fi
+# Every request above was audited; a failure to reach Artemis is logged as "Audit failed" (the
+# parity port) or as the audit.send_failed event.
+if docker logs "$NAME" 2>&1 | grep -qE 'Audit failed|"event":"audit.send_failed"'; then fail "audit messages were not sent"; fi
 echo "smoke: $IMAGE healthy; event types, create and read back OK, audited"
