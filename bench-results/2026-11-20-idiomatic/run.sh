@@ -5,11 +5,11 @@
 # it back afterwards, and records the kernel's power-management log lines before and
 # after each phase.
 #
-#   bench-results/2026-11-20-idiomatic/run.sh throughput|docmem
+#   bench-results/2026-11-20-idiomatic/run.sh throughput|repeat|java|docmem
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 R=bench-results/2026-11-20-idiomatic
-PHASE=${1:?throughput or docmem}
+PHASE=${1:?throughput, repeat, java or docmem}
 
 systemd-inhibit --what=sleep:idle --who=idiomatic-bench --why="idiomatic benchmarks" sleep 6h &
 INHIBIT=$!
@@ -38,6 +38,21 @@ case $PHASE in
     suspend_check cpu1 60
     CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 IMPLS="$IM" OUT=$R/cpu2 scripts/benchmark.sh
     suspend_check cpu2 60
+    ;;
+  repeat)
+    # Scenarios whose 3 repetitions spread by more than 10%, with the parity port alongside.
+    CPUS=1 APP_CPUSET=4 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 ONLY=create IMPLS="$IM" OUT=$R/cpu1-create-repeat \
+      scripts/benchmark.sh
+    suspend_check repeat 30
+    ;;
+  java)
+    # The parity control ran 3-7% faster than on 2026-11-19, so Java is measured again in this session,
+    # as on 2026-11-19: hrds-java:fixed with a 180 s warm-up.
+    J=java-fixed:hrds-java:fixed
+    CPUS=1 APP_CPUSET=4 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 WARMUP=180 IMPLS=$J OUT=$R/cpu1-java-warmup180 scripts/benchmark.sh
+    suspend_check java-cpu1 60
+    CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 WARMUP=180 IMPLS=$J OUT=$R/cpu2-java-warmup180 scripts/benchmark.sh
+    suspend_check java-cpu2 60
     ;;
   docmem)
     # bench-blob serves the PDFs (scripts/doc-memory/mkpdf.py, padded to docmem.py's byte sizes).
