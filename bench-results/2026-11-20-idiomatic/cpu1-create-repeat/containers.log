@@ -1,0 +1,5 @@
+/bench-app hrds-ts:idiomatic status=running oom=false exit=0
+/bench-app hrds-ts:idiomatic status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+

@@ -1,0 +1,14 @@
+== 2026-11-20T13:26:18Z ts-idiomatic create: outside load 0.47 (clear; processes 0.39, user.slice 0.47); 13:26:18 up  1:40,  1 user,  load average: 1.95, 3.22, 3.49
+   top outside: (process list omitted)
+== 2026-11-20T13:26:18Z ts-idiomatic create:  13:26:18 up  1:40,  1 user,  load average: 1.95, 3.22, 3.49
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts-idiomatic create-r1: outside load 0.33 over 28 s (ok; processes 0.16, user.slice 0.33); (process list omitted)
+   during ts-idiomatic create-r2: outside load 0.34 over 28 s (ok; processes 0.16, user.slice 0.34); (process list omitted)
+   during ts-idiomatic create-r3: outside load 0.41 over 28 s (ok; processes 0.23, user.slice 0.41); (process list omitted)
+== 2026-11-20T13:29:05Z ts-parity create: outside load 0.25 (clear; processes 0.17, user.slice 0.25); 13:29:05 up  1:42,  1 user,  load average: 2.95, 3.57, 3.61
+   top outside: (process list omitted)
+== 2026-11-20T13:29:05Z ts-parity create:  13:29:05 up  1:42,  1 user,  load average: 2.95, 3.57, 3.61
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts-parity create-r1: outside load 0.35 over 28 s (ok; processes 0.16, user.slice 0.35); (process list omitted)
+   during ts-parity create-r2: outside load 0.38 over 28 s (ok; processes 0.19, user.slice 0.38); (process list omitted)
+   during ts-parity create-r3: outside load 0.38 over 28 s (ok; processes 0.21, user.slice 0.38); (process list omitted)

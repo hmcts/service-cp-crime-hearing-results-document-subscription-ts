@@ -1,0 +1,8 @@
+ts-idiomatic,create,679,59.51,118.36,135.15,0,0,87.5,87.7,88.7
+ts-idiomatic,create,755,59.05,68.3,128.64,0,0,91.8,91.9,93.0
+ts-idiomatic,create,757,59.05,68.18,131.71,0,0,100.2,100.1,101.4
+ts-parity,create,586,66.46,123.64,188.26,0,0,72.9,73.1,75.2
+ts-parity,create,685,65.56,77.32,125.64,0,0,73.3,72.7,75.6
+ts-parity,create,687,65.69,74.91,121.43,0,0,72.8,72.8,75.6
+Results in bench-results/2026-11-20-idiomatic/cpu1-create-repeat
+exit 0
