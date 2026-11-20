@@ -1,19 +1,18 @@
-// Equivalent of application.yaml and the Spring @Value/@ConfigurationProperties classes in the Java
-// service. Same environment variable names and defaults, so the existing Helm/Flux values can be
-// reused unchanged.
+// The service's configuration, read once from the environment and validated at start-up. The
+// variable names are the ones the deployed Helm/Flux values already set.
 
 export const ENVIRONMENT_NAMES = ['UNKNOWN', 'DEVELOPER', 'STE', 'DEV', 'SIT', 'PRP', 'PRD'] as const;
 export type EnvironmentName = (typeof ENVIRONMENT_NAMES)[number];
 
 // Environments where running without token enforcement is a deployment incident.
 const DEPLOYED_ENVIRONMENTS: readonly EnvironmentName[] = ['DEV', 'STE', 'SIT', 'PRP', 'PRD'];
-// The mock callback endpoint only exists where the Java service registers MockCallbackController.
+// Where the mock callback endpoint is served.
 const MOCK_CALLBACK_ENVIRONMENTS: readonly EnvironmentName[] = ['DEVELOPER', 'DEV', 'SIT'];
 
 export const AUTH_MODES = ['OFF', 'OBSERVE', 'ENFORCE'] as const;
 export type AuthMode = (typeof AUTH_MODES)[number];
 
-// EntraAuthProperties caps the configured clock skew at five minutes.
+// The configured clock skew is capped at five minutes.
 const MAX_CLOCK_SKEW_SECONDS = 300;
 
 export interface DatabaseConfig {
@@ -74,41 +73,34 @@ export interface Config {
   vault: VaultConfig;
 }
 
-// Every default, keyed by the environment variable that overrides it. The values and names are the
-// Java service's application.yaml (`${NAME:default}`) unless a comment says otherwise. These are
-// local-development values: the deployed values come from the environment. Neither a default nor a
-// configured connection string or URL is logged, and the errors below do not repeat them.
+// Every default, keyed by the environment variable that overrides it. These are local-development
+// values: the deployed values come from the environment. Neither a default nor a configured
+// connection string or URL is logged, and the errors below do not repeat them.
 export const DEFAULTS = {
-  // server.port. PORT is also read, as a fallback, for platforms that set it.
+  // PORT is also read, as a fallback, for platforms that set it.
   SERVER_PORT: '4550',
-  // Node only: the address to bind (Spring binds every interface).
+  // The address to bind.
   HOST: '0.0.0.0',
-  // spring.application.name.
   APPLICATION_NAME: 'service-cp-crime-hearing-results-document-subscription',
-  // Node only: logback's root level is INFO.
   LOG_LEVEL: 'info',
-  // environment.name.
   ENVIRONMENT_NAME: 'UNKNOWN',
-  // hearing-event.disabled-in-dev.
   HEARING_EVENT_DISABLED_IN_DEV: 'false',
-  // spring.datasource.url, username, password and hikari.maximum-pool-size.
+  // A JDBC URL (converted below), the credentials and the pool size.
   DATASOURCE_URL: 'jdbc:postgresql://localhost:5432/appdb',
   DATASOURCE_USERNAME: 'postgres',
   DATASOURCE_PASSWORD: 'postgres',
   HIKARI_MAX_POOL_SIZE: '8',
-  // material-client.url and cjscppuid.
   MATERIAL_CLIENT_URL: 'http://localhost:8081',
   CJSCPPUID: '00000000-0000-0000-0000-000000000000',
-  // Whole-call timeouts in milliseconds: spring.http.clients.read-timeout (HTTP_CLIENT_READ_TIMEOUT,
-  // 30 s) for the Material lookups and the callbacks, and material-client.document-read-timeout
-  // (HTTP_CLIENT_DOCUMENT_READ_TIMEOUT, 5 minutes) for the document download, which streams a PDF.
+  // Whole-call timeouts in milliseconds: 30 s for the Material lookups and the callbacks, 5 minutes
+  // for the document download, which streams a PDF.
   MATERIAL_CLIENT_TIMEOUT_MS: '30000',
   MATERIAL_DOCUMENT_TIMEOUT_MS: '300000',
   CALLBACK_TIMEOUT_MS: '30000',
-  // Node only: the largest document the download passes on; 0 is no limit, as in Java.
+  // The largest document the download passes on; 0 is no limit.
   MATERIAL_DOCUMENT_MAX_BYTES: '0',
-  // service-bus.admin-connection, connection, retry-durations, max-tries, auto-start-processors.
-  // The connection strings are the emulator's published development key, not a credential.
+  // The connection strings are the emulator's published development key, not a credential. The
+  // retry delays are used in turn, the last repeating, until SERVICE_BUS_MAX_TRIES.
   AZURE_SERVICE_BUS_ADMIN_URI:
     'Endpoint=sb://localhost:5300;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;',
   AZURE_SERVICE_BUS_URI:
@@ -116,35 +108,29 @@ export const DEFAULTS = {
   SERVICE_BUS_RETRY_DURATIONS: '0s,1s,2s,5s,10s,30s,1m,2m,5m,5m,5m,5m,5m,5m,5m,5m,5m,5m,5m,1h,1h,1h,1h,4h',
   SERVICE_BUS_MAX_TRIES: '108',
   AZURE_SERVICE_BUS_AUTO_START_PROCESSORS: 'true',
-  // document.purge.retention-days, cron, batch-size.
   DOCUMENT_PURGE_RETENTION_DAYS: '30',
   DOCUMENT_PURGE_CRON: '0 0 2 * * *',
   DOCUMENT_PURGE_BATCH_SIZE: '1000',
-  // dead-letter.purge.retention-days, cron.
   DEAD_LETTER_PURGE_RETENTION_DAYS: '30',
   DEAD_LETTER_PURGE_CRON: '0 0 3 * * *',
-  // queue-size.log.cron.
   QUEUE_SIZE_LOG_CRON: '0 0 * * * *',
-  // cp.audit.enabled, block-on-failure, hosts.
   AUDIT_ENABLED: 'true',
   AUDIT_BLOCK_ON_FAILURE: 'false',
   ARTEMIS_HOST_PRIMARY: 'localhost',
   ARTEMIS_HOST_SECONDARY: 'localhost',
-  // auth.mode, tenant-id, audience, clock-skew-seconds, jwks-cache-ttl-seconds. The tenant and
-  // audience have no default on purpose (see validateAuth); issuer and jwks-uri derive from the
-  // tenant when blank.
+  // The tenant and audience have no default on purpose (see validateAuth); the issuer and JWKS URI
+  // derive from the tenant when AUTH_ISSUER and AUTH_JWKS_URI are blank.
   AUTH_MODE: 'OBSERVE',
   AUTH_TENANT_ID: '',
   AUTH_AUDIENCE: '',
   AUTH_CLOCK_SKEW_SECONDS: '60',
   AUTH_JWKS_CACHE_TTL_SECONDS: '600',
-  // vault.enabled, uri, client-id.
   AZURE_VAULT_ENABLED: 'false',
   AZURE_VAULT_URI: '',
   AZURE_CLIENT_ID: '00000000-0000-0000-0000-000000000000',
 } as const satisfies Record<string, string>;
 
-// ArtemisConnectivityChecker's @Scheduled(cron = "0 0 * * * *"), which has no property.
+// The hourly audit broker probe, which has no variable.
 const ARTEMIS_CONNECTIVITY_CRON = '0 0 * * * *';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -224,7 +210,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return config;
 }
 
-// Same rules as EntraAuthProperties: fail startup rather than degrade.
+// Fail start-up rather than run with weak token checks.
 function validateAuth(auth: AuthConfig, environmentName: EnvironmentName): void {
   if (auth.mode !== 'ENFORCE' && DEPLOYED_ENVIRONMENTS.includes(environmentName)) {
     throw new Error(
@@ -264,8 +250,8 @@ const DURATION_UNITS_MS: Record<string, number> = {
   d: 86_400_000,
 };
 
-// Spring's two duration formats: simple ("500ms", "5m", "4h"; a bare number is milliseconds) and
-// ISO-8601 as java.time.Duration parses it ("PT5M", "P1DT2H", "PT0.5S").
+// Two duration formats, both of which deployed values may use: simple ("500ms", "5m", "4h"; a bare
+// number is milliseconds) and ISO-8601 ("PT5M", "P1DT2H", "PT0.5S").
 const ISO_DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d{1,9})?)S)?)?$/i;
 
 export function parseDurations(name: string, value: string): number[] {
@@ -291,7 +277,7 @@ function integer(name: string, value: string, min: number, max = Number.MAX_SAFE
   return parsed;
 }
 
-// Spring's StringToBooleanConverter.
+// true/false, and the on/off, yes/no and 1/0 forms deployed values may use.
 function boolean(name: string, value: string): boolean {
   const lower = value.trim().toLowerCase();
   if (['true', 'on', 'yes', '1'].includes(lower)) return true;

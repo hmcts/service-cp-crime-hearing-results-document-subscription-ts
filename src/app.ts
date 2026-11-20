@@ -1,27 +1,30 @@
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
-import type { AuditDetail, AuditSender } from './audit/audit.js';
-import type { EntraTokenValidator } from './auth/entra.js';
 import type { Config } from './config.js';
-import type { RequestContext } from './context.js';
-import { registerBodyHandling } from './http/body.js';
-import { registerErrorHandlers } from './http/error-handler.js';
-import { registerAudit } from './http/hooks/audit.js';
-import { registerAuth } from './http/hooks/auth.js';
-import { registerTracing } from './http/hooks/tracing.js';
-import { registerRoutes } from './http/routes.js';
-import type { Logger } from './logger.js';
-import type { Metrics } from './metrics.js';
-import type { HealthCheck } from './routes/actuator.js';
-import type { SecretStore } from './secret-store.js';
-import type { DocumentService } from './services/document-service.js';
-import type { EventTypeService } from './services/event-type-service.js';
-import type { NotificationService } from './services/notification-service.js';
-import type { SubscriptionService } from './services/subscription-service.js';
+import { actuatorRoutes, type HealthCheck } from './modules/actuator/routes.js';
+import { documentRoutes } from './modules/documents/routes.js';
+import type { DocumentService } from './modules/documents/service.js';
+import { mockCallbackRoutes } from './modules/notifications/mock-callback.js';
+import { notificationRoutes } from './modules/notifications/routes.js';
+import type { NotificationService } from './modules/notifications/service.js';
+import type { EventTypeService } from './modules/subscriptions/event-types.js';
+import { subscriptionRoutes } from './modules/subscriptions/routes.js';
+import type { SubscriptionService } from './modules/subscriptions/service.js';
+import type { AuditDetail, AuditSender } from './platform/audit/audit.js';
+import { registerAudit } from './platform/audit/hook.js';
+import type { EntraTokenValidator } from './platform/auth/entra.js';
+import { registerAuth } from './platform/auth/hook.js';
+import type { RequestContext } from './platform/context.js';
+import { ignoreDeleteBodies } from './platform/http/body.js';
+import { registerErrorHandlers } from './platform/http/error-handler.js';
+import { AJV_OPTIONS } from './platform/http/schemas.js';
+import { registerTracing } from './platform/http/tracing.js';
+import type { Logger } from './platform/logging.js';
+import type { Metrics } from './platform/metrics.js';
+import type { SecretStore } from './platform/secrets/secret-store.js';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
-    // @AuditDetail / @AuditExclude. A route with neither is refused when auditing is on, as the
-    // library does for an unannotated handler.
+    // The audit event a route records, or 'exclude'. With auditing on, a route with neither is refused.
     audit?: AuditDetail | 'exclude';
   }
   interface FastifyRequest {
@@ -45,26 +48,32 @@ export interface AppDependencies {
   notifications: NotificationService;
 }
 
-// The Fastify app. The onRequest hooks run in the order they are added here, which is the Java
-// filter order: body handling, TracingFilter, ClientIdResolutionFilter, then AuditFilter.
+// The Fastify app: hooks in order (tracing, auth, audit), the error handler, then each module's routes.
 export function buildApp(deps: AppDependencies): FastifyInstance {
   const { config, logger } = deps;
-  // pino's Logger is a FastifyBaseLogger; widened here so the instance has Fastify's default logger type.
   const loggerInstance: FastifyBaseLogger = logger;
   const app = Fastify({
     loggerInstance,
-    // The Java service had no access logs; keep log volume the same.
+    // No access log; each module logs what it does.
     logController: new LogController({ disableRequestLogging: true }),
     return503OnClosing: true,
-    // Spring has no limit on a JSON body. Fastify's 1 MiB default is kept (see mapError).
+    ajv: AJV_OPTIONS,
   });
 
   app.decorateRequest('context', null);
-  registerBodyHandling(app);
+  ignoreDeleteBodies(app);
   registerTracing(app, logger);
   registerAuth(app, { auth: config.auth, tokenValidator: deps.tokenValidator, metrics: deps.metrics, logger });
   if (deps.audit) registerAudit(app, deps.audit, config.audit, logger);
   registerErrorHandlers(app, logger);
-  registerRoutes(app, deps);
+
+  app.get('/', { config: { audit: 'exclude' } }, (_request, reply) =>
+    reply.type('text/plain').send('DEPRECATED root endpoint'),
+  );
+  actuatorRoutes(app, deps.health, deps.metrics);
+  subscriptionRoutes(app, deps.subscriptions, deps.eventTypes);
+  notificationRoutes(app, config, deps.notifications, deps.eventTypes, logger);
+  documentRoutes(app, deps.documents, deps.subscriptions, logger);
+  if (config.mockCallbackEnabled) void app.register(mockCallbackRoutes(deps.secrets, logger));
   return app;
 }

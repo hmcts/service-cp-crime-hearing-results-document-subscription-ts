@@ -1,7 +1,7 @@
 import { pino } from 'pino';
 import { bootstrap } from './bootstrap.js';
 import { loadConfig } from './config.js';
-import { createLogger, namedLogger } from './logger.js';
+import { componentLogger, createLogger } from './platform/logging.js';
 import { runService } from './signals.js';
 
 // The entry point: configuration, logger, the service (bootstrap.ts), then start-up and the
@@ -13,6 +13,6 @@ const destination = pino.destination({ sync: false });
 const logger = createLogger(config.logLevel, destination);
 
 await runService(bootstrap(config, logger), {
-  log: namedLogger(logger, 'Application'),
+  log: componentLogger(logger, 'service'),
   flush: () => destination.flushSync(),
 });

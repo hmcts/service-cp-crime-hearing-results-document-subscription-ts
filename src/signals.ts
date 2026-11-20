@@ -1,5 +1,5 @@
 import type { Service } from './bootstrap.js';
-import type { Logger } from './logger.js';
+import type { Logger } from './platform/logging.js';
 
 // The process side of running the service: graceful shutdown on SIGTERM and SIGINT, a logged exit
 // on an uncaught error, and the exit code.
@@ -27,7 +27,7 @@ export async function runService(service: Service, options: RunOptions): Promise
     if (exiting) return;
     exiting = true;
     const failed = await service.close();
-    if (failed.length > 0) log.error(`Shutdown: ${failed.length} cleanup(s) failed: ${failed.join(', ')}`);
+    if (failed.length > 0) log.error({ event: 'service.shutdown_incomplete', failed });
     try {
       flush();
     } catch {
@@ -40,11 +40,11 @@ export async function runService(service: Service, options: RunOptions): Promise
   // Graceful shutdown: stop accepting connections and let in-flight requests finish.
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     proc.once(signal, () => {
-      log.info(`Received ${signal}, shutting down`);
+      log.info({ event: 'service.stopping', signal });
       service.stop().then(
         () => void exit(0),
         (err: unknown) => {
-          log.error({ err }, 'Error during shutdown');
+          log.error({ event: 'service.stop_failed', err });
           void exit(1);
         },
       );
@@ -54,7 +54,7 @@ export async function runService(service: Service, options: RunOptions): Promise
   // Logs are buffered, so record the error and flush before the process dies.
   for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
     proc.on(event, (err: unknown) => {
-      log.fatal({ err }, event);
+      log.fatal({ event: `process.${event}`, err });
       void exit(1);
     });
   }
@@ -62,7 +62,7 @@ export async function runService(service: Service, options: RunOptions): Promise
   try {
     await service.start();
   } catch (err) {
-    log.fatal({ err }, 'Failed to start');
+    log.fatal({ event: 'service.start_failed', err });
     await exit(1);
   }
 }

@@ -2,24 +2,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
-import { ArtemisAuditSender } from './audit/audit.js';
-import { EntraTokenValidator, JwksCache } from './auth/entra.js';
-import { CallbackClient } from './clients/callback-client.js';
-import { HttpClient } from './clients/http.js';
-import { MaterialClient } from './clients/material-client.js';
 import type { Config } from './config.js';
-import { createDb, createPool } from './db/database.js';
-import { migrate } from './db/migrate.js';
-import { HmacManager } from './hmac.js';
 import { scheduleJobs } from './jobs.js';
-import { namedLogger, type Logger } from './logger.js';
-import { Metrics } from './metrics.js';
-import { createSecretStore } from './secret-store.js';
-import { ServiceBus } from './servicebus/service-bus.js';
-import { DocumentService } from './services/document-service.js';
-import { EventTypeService } from './services/event-type-service.js';
-import { NotificationService } from './services/notification-service.js';
-import { SubscriptionService } from './services/subscription-service.js';
+import { MaterialClient } from './modules/documents/material-client.js';
+import { DocumentService } from './modules/documents/service.js';
+import { CallbackClient } from './modules/notifications/callback-client.js';
+import { NotificationService } from './modules/notifications/service.js';
+import { EventTypeService } from './modules/subscriptions/event-types.js';
+import { SubscriptionService } from './modules/subscriptions/service.js';
+import { ArtemisAuditSender } from './platform/audit/audit.js';
+import { EntraTokenValidator, JwksCache } from './platform/auth/entra.js';
+import { createDb, createPool } from './platform/db/database.js';
+import { migrate } from './platform/db/migrate.js';
+import { HttpClient } from './platform/http/client.js';
+import { componentLogger, type Logger } from './platform/logging.js';
+import { Metrics } from './platform/metrics.js';
+import { HmacManager } from './platform/secrets/hmac.js';
+import { createSecretStore } from './platform/secrets/secret-store.js';
+import { ServiceBus } from './platform/servicebus/service-bus.js';
 
 // Builds the service from its configuration (bootstrap) and runs its start-up and shutdown steps
 // (createService). Signal handling and the process exit are in signals.ts; server.ts joins the two.
@@ -39,7 +39,7 @@ export interface ServiceParts {
   startServiceBus: () => Promise<void>;
   scheduleJobs: () => { stop(): void }[];
   listen: () => Promise<unknown>;
-  listeningMessage: string;
+  listening: { host: string; port: number };
   // Closed phase by phase; the cleanups within a phase are closed together.
   cleanups: Cleanup[][];
 }
@@ -77,7 +77,7 @@ export function createService(parts: ServiceParts): Service {
       await parts.startServiceBus();
       jobs = parts.scheduleJobs();
       await parts.listen();
-      parts.log.info(parts.listeningMessage);
+      parts.log.info({ event: 'service.started', ...parts.listening });
     },
     async stop() {
       for (const job of jobs) job.stop();
@@ -91,7 +91,7 @@ export function createService(parts: ServiceParts): Service {
           if (result.status === 'rejected') {
             failed.push(phase[i]!.name);
             const err: unknown = result.reason;
-            parts.log.error({ err }, `Shutdown: ${phase[i]!.name} failed to close`);
+            parts.log.error({ event: 'service.cleanup_failed', resource: phase[i]!.name, err });
           }
         });
       }
@@ -101,55 +101,50 @@ export function createService(parts: ServiceParts): Service {
 }
 
 export function bootstrap(config: Config, logger: Logger): Service {
-  const log = namedLogger(logger, 'Application');
+  const log = componentLogger(logger, 'service');
+  const named = (component: string) => componentLogger(logger, component);
   if (config.auth.mode !== 'ENFORCE') {
-    log.warn(
-      `SECURITY: Entra token enforcement is ${config.auth.mode} — client identity is taken from an UNVERIFIED token. ` +
-        'This must not be used in a deployed environment.',
-    );
+    log.warn({
+      event: 'auth.not_enforced',
+      mode: config.auth.mode,
+      reason: 'client identity is taken from an unverified token; not for deployed environments',
+    });
   }
 
   const pool = createPool(config.database);
   const db = createDb(pool);
   const metrics = new Metrics();
-  const secrets = createSecretStore(config.vault, namedLogger(logger, 'SecretStoreService'));
+  const secrets = createSecretStore(config.vault, named('secrets'));
   const hmac = new HmacManager(secrets);
-  const materialHttp = new HttpClient(namedLogger(logger, 'OutboundTracingInterceptor'), config.material.timeoutMs);
-  const callbackHttp = new HttpClient(namedLogger(logger, 'OutboundTracingInterceptor'), config.callbackTimeoutMs);
+  const materialHttp = new HttpClient(named('http_client'), config.material.timeoutMs);
+  const callbackHttp = new HttpClient(named('http_client'), config.callbackTimeoutMs);
   const material = new MaterialClient(
     materialHttp,
     config.material.url,
     config.material.cjscppuid,
-    namedLogger(logger, 'MaterialClient'),
+    named('material'),
     config.material.documentTimeoutMs,
   );
-  const serviceBus = new ServiceBus(config.serviceBus, config.vault.clientId, namedLogger(logger, 'ServiceBusService'));
-  const documents = new DocumentService(
-    db,
-    material,
-    namedLogger(logger, 'DocumentService'),
-    config.material.documentMaxBytes,
-  );
-  const subscriptions = new SubscriptionService(db, hmac, namedLogger(logger, 'SubscriptionService'));
-  const eventTypes = new EventTypeService(db, namedLogger(logger, 'EventTypeService'));
+  const serviceBus = new ServiceBus(config.serviceBus, config.vault.clientId, named('servicebus'));
+  const documents = new DocumentService(db, material, named('documents'), config.material.documentMaxBytes);
+  const subscriptions = new SubscriptionService(db, hmac, named('subscriptions'));
+  const eventTypes = new EventTypeService(db);
   const notifications = new NotificationService(
     db,
     material,
     documents,
     hmac,
-    new CallbackClient(callbackHttp, namedLogger(logger, 'CallbackClient')),
+    new CallbackClient(callbackHttp, named('callbacks')),
     serviceBus,
-    logger,
+    named('notifications'),
   );
-  const audit = config.audit.enabled
-    ? new ArtemisAuditSender(config.audit, namedLogger(logger, 'AuditSender'))
-    : undefined;
-  if (!audit) log.warn(`WARNING Audit is disabled: hosts=${config.audit.hosts.join(',')}`);
+  const audit = config.audit.enabled ? new ArtemisAuditSender(config.audit, named('audit')) : undefined;
+  if (!audit) log.warn({ event: 'audit.disabled' });
 
   const jwks = new JwksCache(
     config.auth.jwksUri,
     config.auth.jwksCacheTtlSeconds * 1000,
-    namedLogger(logger, 'JwksCache'),
+    named('auth'),
     Date.now,
     metrics.jwksFetchFailure,
   );
@@ -170,12 +165,12 @@ export function bootstrap(config: Config, logger: Logger): Service {
   return createService({
     app,
     log,
-    migrate: () => migrate(pool, MIGRATIONS_DIR, namedLogger(logger, 'Flyway')),
+    migrate: () => migrate(pool, MIGRATIONS_DIR, named('db')),
     startServiceBus: () =>
       serviceBus.start((queueName, targetUrl, message) => notifications.handleMessage(queueName, targetUrl, message)),
     scheduleJobs: () => scheduleJobs(config, documents, serviceBus, logger),
     listen: () => app.listen({ port: config.port, host: config.host }),
-    listeningMessage: `${config.applicationName} listening on ${config.host}:${config.port}`,
+    listening: { host: config.host, port: config.port },
     cleanups: [
       [
         { name: 'Service Bus', close: () => serviceBus.close() },
