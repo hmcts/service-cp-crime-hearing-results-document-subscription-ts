@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { currentClientId } from '../../platform/context.js';
 import type { EventTypeService } from './event-types.js';
@@ -12,6 +12,11 @@ import {
   SubscriptionParams,
 } from './schemas.js';
 import type { SubscriptionService } from './service.js';
+
+// What a write runs before it commits: the audit hook's RESPONSE message for the status the route
+// answers with, when AUDIT_BLOCK_ON_FAILURE is true (see src/platform/audit/hook.ts).
+const beforeCommit = (request: FastifyRequest, status: number) => () =>
+  request.auditBeforeCommit?.(status) ?? Promise.resolve();
 
 // The subscription API. Requests are validated against the schemas before a handler runs; the
 // caller's client id comes from the auth hook.
@@ -38,7 +43,9 @@ export function subscriptionRoutes(
       config: { audit: { eventName: 'hrds.create-client-subscription', action: 'Create' } },
     },
     async (request, reply) =>
-      reply.status(201).send(await subscriptions.createClientSubscription(clientId(), request.body)),
+      reply
+        .status(201)
+        .send(await subscriptions.createClientSubscription(clientId(), request.body, beforeCommit(request, 201))),
   );
 
   app.put(
@@ -53,7 +60,13 @@ export function subscriptionRoutes(
         audit: { eventName: 'hrds.update-client-subscription', action: 'Update', pathParams: ['clientSubscriptionId'] },
       },
     },
-    (request) => subscriptions.updateClientSubscription(clientId(), request.params.clientSubscriptionId, request.body),
+    (request) =>
+      subscriptions.updateClientSubscription(
+        clientId(),
+        request.params.clientSubscriptionId,
+        request.body,
+        beforeCommit(request, 200),
+      ),
   );
 
   app.get(
@@ -74,7 +87,11 @@ export function subscriptionRoutes(
       },
     },
     async (request, reply) => {
-      await subscriptions.deleteClientSubscription(clientId(), request.params.clientSubscriptionId);
+      await subscriptions.deleteClientSubscription(
+        clientId(),
+        request.params.clientSubscriptionId,
+        beforeCommit(request, 204),
+      );
       return reply.status(204).send();
     },
   );
@@ -92,6 +109,11 @@ export function subscriptionRoutes(
       },
     },
     (request) =>
-      subscriptions.rotateSubscriptionSecret(clientId(), request.params.clientSubscriptionId, request.body.keyId),
+      subscriptions.rotateSubscriptionSecret(
+        clientId(),
+        request.params.clientSubscriptionId,
+        request.body.keyId,
+        beforeCommit(request, 200),
+      ),
   );
 }

@@ -576,9 +576,10 @@ describe('auditing', () => {
   });
 });
 
-// What a client gets when the REQUEST message was sent, the write committed, and then the RESPONSE
-// message failed: 403, as in Java (README, "Known issues"), now with the standard error body.
-describe('a failed RESPONSE audit message after a committed write, with AUDIT_BLOCK_ON_FAILURE=true', () => {
+// With AUDIT_BLOCK_ON_FAILURE=true a write sends its RESPONSE message inside its transaction, before
+// the commit, so a failed message rolls the write back: a 403 never answers a committed write.
+// Java (and the parity port on main) commit first and then answer 403 (MS05 review, finding F01).
+describe('a failed RESPONSE audit message on a write, with AUDIT_BLOCK_ON_FAILURE=true', () => {
   let blocking: TestApp;
   beforeAll(async () => {
     blocking = await buildTestApp(database, { env: { AUDIT_BLOCK_ON_FAILURE: 'true' } });
@@ -605,12 +606,16 @@ describe('a failed RESPONSE audit message after a committed write, with AUDIT_BL
       blocking.audit.failAfter = Infinity;
     }
   };
+  const auditedEvents = () =>
+    blocking.audit.messages.map((m) => {
+      const { eventType, responseStatus } = (m as { content: { eventType: string; responseStatus: number | null } })
+        .content;
+      return `${eventType} ${responseStatus}`;
+    });
   const expectRefused = (res: Awaited<ReturnType<typeof send>>) => {
     expect(res.statusCode).toBe(403);
     expect(res.json()).toEqual({ error: 'forbidden', message: 'Audit failure' });
-    expect(blocking.audit.messages.map((m) => (m as { content: { eventType: string } }).content.eventType)).toEqual([
-      'REQUEST',
-    ]);
+    expect(auditedEvents()).toEqual(['REQUEST null']);
   };
   const clientRow = () =>
     database.db
@@ -619,35 +624,40 @@ describe('a failed RESPONSE audit message after a committed write, with AUDIT_BL
       .select(['client.subscription_id', 'client.callback_url', 'client.updated_at', 'client_hmac.key_id'])
       .where('client.client_id', '=', CLIENT_A)
       .executeTakeFirst();
+  const eventNames = async (subscriptionId: string) =>
+    (
+      await database.db
+        .selectFrom('client_events as ce')
+        .innerJoin('event_type as et', 'et.id', 'ce.event_type_id')
+        .select('et.event_name')
+        .where('ce.subscription_id', '=', subscriptionId)
+        .orderBy('et.event_name')
+        .execute()
+    ).map((e) => e.event_name);
   const subscribe = async () =>
     (await send('POST', '/client-subscriptions', validRequest)).json<{
       clientSubscriptionId: string;
       hmac: { keyId: string; secret: string };
     }>();
 
-  it('create: 403, although the subscription and its secret are stored; the retry is a 409', async () => {
-    const res = await failNextResponse(() => send('POST', '/client-subscriptions', validRequest));
-    expectRefused(res);
-    const row = await clientRow();
-    expect(row?.key_id).toMatch(/^kid-v1-/);
-    // The only response that would have carried the key id and secret was replaced.
-    const secret = await blocking.secrets.getSecret(row!.key_id!);
-    expect(secret).toBeDefined();
-    expect(res.body).not.toContain(row!.key_id!);
-    expect(res.body).not.toContain(secret!);
-
+  it('create: 403, and nothing is stored (no rows, no secret); the retry is a 201', async () => {
+    const setSecret = vi.spyOn(blocking.secrets, 'setSecret');
+    try {
+      const res = await failNextResponse(() => send('POST', '/client-subscriptions', validRequest));
+      expectRefused(res);
+      expect(await clientRow()).toBeUndefined();
+      expect(setSecret).not.toHaveBeenCalled();
+    } finally {
+      setSecret.mockRestore();
+    }
     const retry = await send('POST', '/client-subscriptions', validRequest);
-    expect(retry.statusCode).toBe(409);
-    expect(errorOf(retry.body).message).toBe(`A subscription already exists for this client: ${row!.subscription_id}`);
-    // Without the key id the client cannot rotate to a secret it knows.
-    const rotate = await send('POST', `/client-subscriptions/${row!.subscription_id}/secret/rotate`, {
-      keyId: 'kid-v1-unknown',
-    });
-    expect(rotate.statusCode).toBe(404);
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json<{ hmac: { keyId: string } }>().hmac.keyId).toBe((await clientRow())?.key_id);
   });
 
-  it('update: 403, although the new callback URL and event types are stored', async () => {
+  it('update: 403, and the callback URL and event types are unchanged', async () => {
     const { clientSubscriptionId } = await subscribe();
+    const before = await clientRow();
     const res = await failNextResponse(() =>
       send('PUT', `/client-subscriptions/${clientSubscriptionId}`, {
         notificationEndpoint: { callbackUrl: 'https://client.example.org/v2' },
@@ -655,34 +665,57 @@ describe('a failed RESPONSE audit message after a committed write, with AUDIT_BL
       }),
     );
     expectRefused(res);
-    expect((await clientRow())?.callback_url).toBe('https://client.example.org/v2');
-    const events = await database.db
-      .selectFrom('client_events as ce')
-      .innerJoin('event_type as et', 'et.id', 'ce.event_type_id')
-      .select('et.event_name')
-      .where('ce.subscription_id', '=', clientSubscriptionId)
-      .execute();
-    expect(events.map((e) => e.event_name)).toEqual(['WEE_Detention']);
+    expect(await clientRow()).toEqual(before);
+    expect(await eventNames(clientSubscriptionId)).toEqual([...validRequest.eventTypes].sort());
   });
 
-  it('rotate: 403, although the secret was replaced; the client has neither the old nor the new one', async () => {
+  it('rotate: 403, and the secret the client holds is still the current one', async () => {
     const { clientSubscriptionId, hmac } = await subscribe();
+    const before = await clientRow();
     const res = await failNextResponse(() =>
       send('POST', `/client-subscriptions/${clientSubscriptionId}/secret/rotate`, { keyId: hmac.keyId }),
     );
     expectRefused(res);
-    const stored = await blocking.secrets.getSecret(hmac.keyId);
-    expect(stored).not.toBe(hmac.secret);
-    expect(res.body).not.toContain(stored!);
+    expect(await blocking.secrets.getSecret(hmac.keyId)).toBe(hmac.secret);
+    expect(await clientRow()).toEqual(before);
   });
 
-  it('delete: 403, although the subscription is deleted; the retry is a 404', async () => {
+  it('delete: 403, and the subscription is still there; the retry is a 204', async () => {
     const { clientSubscriptionId } = await subscribe();
     const res = await failNextResponse(() => send('DELETE', `/client-subscriptions/${clientSubscriptionId}`));
     expectRefused(res);
-    expect(await clientRow()).toBeUndefined();
+    expect((await clientRow())?.subscription_id).toBe(clientSubscriptionId);
     const retry = await send('DELETE', `/client-subscriptions/${clientSubscriptionId}`);
-    expect(retry.statusCode).toBe(404);
+    expect(retry.statusCode).toBe(204);
+  });
+
+  it('sends one RESPONSE message per write when the broker accepts it', async () => {
+    blocking.audit.messages.length = 0;
+    const created = await subscribe();
+    await send('DELETE', `/client-subscriptions/${created.clientSubscriptionId}`);
+    expect(auditedEvents()).toEqual(['REQUEST null', 'RESPONSE 201', 'REQUEST null', 'RESPONSE 204']);
+  });
+
+  // The RESPONSE message announced 201, then the secret could not be stored and the create rolled
+  // back: a second RESPONSE message records the 500 the client actually got.
+  it('records the actual status when the write fails after its RESPONSE message was sent', async () => {
+    blocking.audit.messages.length = 0;
+    const setSecret = vi.spyOn(blocking.secrets, 'setSecret').mockRejectedValueOnce(new Error('vault down'));
+    try {
+      const res = await send('POST', '/client-subscriptions', validRequest);
+      expect(res.statusCode).toBe(500);
+    } finally {
+      setSecret.mockRestore();
+    }
+    expect(await clientRow()).toBeUndefined();
+    expect(auditedEvents()).toEqual(['REQUEST null', 'RESPONSE 201', 'RESPONSE 500']);
+  });
+
+  it('refuses a read whose RESPONSE message fails, as before', async () => {
+    const res = await failNextResponse(() =>
+      blocking.app.inject({ url: '/event-types', headers: { authorization: tokenFor(CLIENT_A) } }),
+    );
+    expectRefused(res);
   });
 
   // With the default (false) the client gets the handler's response (Java runs the handler again).

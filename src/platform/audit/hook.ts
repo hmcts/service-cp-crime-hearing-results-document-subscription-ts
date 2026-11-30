@@ -11,6 +11,11 @@ const AUDIT_FAILURE = 'Audit failure';
 
 // A REQUEST audit message before the handler runs and a RESPONSE message before the response is
 // written, for every route whose config names an audit event.
+//
+// With AUDIT_BLOCK_ON_FAILURE=true a write sends its RESPONSE message before its transaction commits
+// (request.auditBeforeCommit), so a failed message rolls the write back and the 403 never answers a
+// committed write. Deliberate difference from Java, whose library sends the RESPONSE message after
+// the handler has committed and then replaces the response with 403 (MS05 review, finding F01).
 export function registerAudit(app: FastifyInstance, audit: AuditSender, config: AuditConfig, logger: Logger): void {
   const log = componentLogger(logger, 'audit');
 
@@ -30,20 +35,38 @@ export function registerAudit(app: FastifyInstance, audit: AuditSender, config: 
       log.error({ event: 'audit.send_failed', phase: 'REQUEST', auditEvent: detail.eventName, err });
       request.auditMetadataId = undefined;
       if (config.blockOnFailure) throw new ForbiddenError(AUDIT_FAILURE);
+      return;
+    }
+    if (config.blockOnFailure) {
+      request.auditBeforeCommit = async (status) => {
+        if (!(await sendResponse(request, detail, status))) throw new ForbiddenError(AUDIT_FAILURE);
+        request.auditResponseStatus = status;
+      };
     }
   });
+
+  // Sends the RESPONSE message; false (logged) if it could not be sent.
+  async function sendResponse(request: FastifyRequest, detail: AuditDetail, status: number): Promise<boolean> {
+    try {
+      await audit.send(auditMessage(request, detail, 'RESPONSE', status));
+      return true;
+    } catch (err) {
+      log.error({ event: 'audit.send_failed', phase: 'RESPONSE', auditEvent: detail.eventName, err });
+      return false;
+    }
+  }
 
   app.addHook('onSend', async (request, reply, payload) => {
     const detail = request.routeOptions.config.audit;
     if (!request.auditMetadataId || detail === undefined || detail === 'exclude') return payload;
-    try {
-      await audit.send(auditMessage(request, detail, 'RESPONSE', reply.statusCode));
-    } catch (err) {
-      log.error({ event: 'audit.send_failed', phase: 'RESPONSE', auditEvent: detail.eventName, err });
-      if (config.blockOnFailure) {
-        reply.status(403).type('application/json');
-        return JSON.stringify({ error: 'forbidden', message: AUDIT_FAILURE });
-      }
+    // Sent before the commit. If the response is not the one announced (the commit or a later step
+    // failed, so nothing was written), the RESPONSE message below records the actual status.
+    if (request.auditResponseStatus === reply.statusCode) return payload;
+    // Nothing was committed by the time this can refuse a response: a write that commits has sent its
+    // RESPONSE message before the commit.
+    if (!(await sendResponse(request, detail, reply.statusCode)) && config.blockOnFailure) {
+      reply.status(403).type('application/json');
+      return JSON.stringify({ error: 'forbidden', message: AUDIT_FAILURE });
     }
     return payload;
   });

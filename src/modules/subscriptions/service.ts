@@ -16,6 +16,11 @@ interface ClientRow {
   updated_at: Date;
 }
 
+// Called inside a write's transaction, just before it commits; a throw rolls the write back. The
+// routes pass the audit hook's RESPONSE message here (see src/platform/audit/hook.ts).
+export type BeforeCommit = () => Promise<void>;
+const NOTHING_BEFORE_COMMIT: BeforeCommit = () => Promise.resolve();
+
 export class SubscriptionService {
   constructor(
     private readonly db: Db,
@@ -23,7 +28,11 @@ export class SubscriptionService {
     private readonly log: Logger,
   ) {}
 
-  async createClientSubscription(clientId: string, request: ClientSubscriptionRequest): Promise<ClientSubscription> {
+  async createClientSubscription(
+    clientId: string,
+    request: ClientSubscriptionRequest,
+    beforeCommit = NOTHING_BEFORE_COMMIT,
+  ): Promise<ClientSubscription> {
     const existing = await this.findClientByClientId(clientId);
     if (existing) throw this.duplicate(clientId, existing);
 
@@ -50,6 +59,8 @@ export class SubscriptionService {
           .insertInto('client_hmac')
           .values({ subscription_id: client.subscription_id, key_id: keyPair.keyId })
           .execute();
+        // Then the audit message, so that a failed one writes no secret.
+        await beforeCommit();
         // The secret is written once the rows are in place and before they commit: a create that
         // loses a race for the client id fails at the insert above and never writes a secret, and a
         // failed write rolls the rows back.
@@ -80,6 +91,7 @@ export class SubscriptionService {
     clientId: string,
     subscriptionId: string,
     request: ClientSubscriptionRequest,
+    beforeCommit = NOTHING_BEFORE_COMMIT,
   ): Promise<ClientSubscription> {
     const client = await this.fetchClient(clientId, subscriptionId);
     const eventTypeIds = await this.eventTypeIds(request.eventTypes);
@@ -100,6 +112,7 @@ export class SubscriptionService {
         .insertInto('client_events')
         .values(eventTypeIds.map((id) => ({ subscription_id: subscriptionId, event_type_id: id })))
         .execute();
+      await beforeCommit();
     });
     this.log.info({ event: 'client_subscription.updated', subscriptionId, eventTypeCount: request.eventTypes.length });
     return toDto(updated, request.eventTypes);
@@ -119,17 +132,27 @@ export class SubscriptionService {
     );
   }
 
-  async deleteClientSubscription(clientId: string, subscriptionId: string): Promise<void> {
+  async deleteClientSubscription(
+    clientId: string,
+    subscriptionId: string,
+    beforeCommit = NOTHING_BEFORE_COMMIT,
+  ): Promise<void> {
     await this.fetchClient(clientId, subscriptionId);
     await this.db.transaction().execute(async (tx) => {
       await tx.deleteFrom('client_hmac').where('subscription_id', '=', subscriptionId).execute();
       await tx.deleteFrom('client_events').where('subscription_id', '=', subscriptionId).execute();
       await tx.deleteFrom('client').where('client_id', '=', clientId).execute();
+      await beforeCommit();
     });
     this.log.info({ event: 'client_subscription.deleted', subscriptionId });
   }
 
-  async rotateSubscriptionSecret(clientId: string, subscriptionId: string, keyId: string): Promise<HmacCredentials> {
+  async rotateSubscriptionSecret(
+    clientId: string,
+    subscriptionId: string,
+    keyId: string,
+    beforeCommit = NOTHING_BEFORE_COMMIT,
+  ): Promise<HmacCredentials> {
     await this.fetchClient(clientId, subscriptionId);
     const existing = await this.db
       .selectFrom('client_hmac')
@@ -138,8 +161,13 @@ export class SubscriptionService {
       .executeTakeFirst();
     if (existing?.key_id !== keyId) throw new NotFoundError('keyId does not match the key of this subscription');
 
-    const secret = await this.hmac.rotateSecret(keyId);
-    await this.db.updateTable('client').set({ updated_at: new Date() }).where('client_id', '=', clientId).execute();
+    // The secret is replaced last, after the audit message, so that a failed message leaves the old
+    // secret in place. (Java replaces the secret first and then updates the row.)
+    const secret = await this.db.transaction().execute(async (tx) => {
+      await tx.updateTable('client').set({ updated_at: new Date() }).where('client_id', '=', clientId).execute();
+      await beforeCommit();
+      return this.hmac.rotateSecret(keyId);
+    });
     this.log.info({ event: 'client_subscription.secret_rotated', subscriptionId, keyId });
     return { keyId, secret };
   }
