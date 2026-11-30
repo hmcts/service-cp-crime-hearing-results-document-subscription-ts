@@ -43,16 +43,6 @@ const NOT_NULL = 'must not be null';
 
 type Json = Record<string, unknown>;
 
-// The request text of each top-level number in a parsed JSON body (set by the JSON body parser), so
-// that numbers are read as exactly as Jackson reads them.
-export const NUMBER_SOURCES = Symbol('numberSources');
-
-function numberSource(json: Json, field: string): string | undefined {
-  const sources: unknown = Reflect.get(json, NUMBER_SOURCES);
-  const source: unknown = sources instanceof Map ? sources.get(field) : undefined;
-  return typeof source === 'string' ? source : undefined;
-}
-
 class FieldErrors {
   private readonly messages: string[] = [];
 
@@ -115,7 +105,7 @@ export function parseEventPayload(body: unknown): EventPayload {
   const eventId = required('eventId', optionalUuid(json.eventId, 'eventId'));
   const hearingId = required('hearingId', optionalUuid(json.hearingId, 'hearingId'));
   const materialId = required('materialId', optionalUuid(json.materialId, 'materialId'));
-  const timestamp = required('timestamp', optionalInstant(json.timestamp, numberSource(json, 'timestamp')));
+  const timestamp = required('timestamp', optionalInstant(json.timestamp));
   const payload = optionalObject(json.payload, 'payload');
 
   const defendantJson = optionalObject(json.defendant, 'defendant');
@@ -210,13 +200,12 @@ function optionalUuid(value: unknown, field: string): string | undefined {
   return uuid;
 }
 
-// Jackson's InstantDeserializer: ISO-8601 strings, epoch seconds as numbers or numeric strings, and
-// an empty string as null.
-function optionalInstant(value: unknown, source: string | undefined): string | undefined {
+// ISO-8601 strings, and an empty string as null (Jackson's InstantDeserializer also reads epoch
+// seconds; see time.ts).
+function optionalInstant(value: unknown): string | undefined {
   try {
-    return instantFromJson(value, source);
+    return instantFromJson(value);
   } catch (err) {
-    // Jackson's message names java.time.Instant; it is logged by the error handler's caller only.
     if (err instanceof InstantParseError) throw notReadable('timestamp must be an ISO-8601 date-time');
     throw err;
   }

@@ -33,11 +33,6 @@ describe('Instant parsing and formatting (Jackson InstantDeserializer, ISO_INSTA
     ['\t2024-01-15T10:00:00Z ', '2024-01-15T10:00:00Z'],
     ['+10000-01-01T00:00:00Z', '+10000-01-01T00:00:00Z'],
     ['-0001-01-01T00:00:00Z', '-0001-01-01T00:00:00Z'],
-    ['1730368800', '2024-10-31T10:00:00Z'],
-    ['1730368800.5', '2024-10-31T10:00:00.500Z'],
-    ['-1.5', '1969-12-31T23:59:58.500Z'],
-    ['+5', '1970-01-01T00:00:05Z'],
-    ['.5', '1970-01-01T00:00:00.500Z'],
   ])('reads the string %s as %s', (input, expected) => {
     expect(instantFromJson(input)).toBe(expected);
   });
@@ -60,6 +55,12 @@ describe('Instant parsing and formatting (Jackson InstantDeserializer, ISO_INSTA
     '1e9',
     '99999999999999999999',
     'yesterday',
+    // Epoch seconds, which Jackson reads (MS05 review: ISO-8601 only).
+    '1730368800',
+    '1730368800.5',
+    '-1.5',
+    '+5',
+    '.5',
   ])('rejects the string %s', (input) => {
     expect(() => instantFromJson(input)).toThrow(InstantParseError);
   });
@@ -69,39 +70,9 @@ describe('Instant parsing and formatting (Jackson InstantDeserializer, ISO_INSTA
     expect(instantFromJson('  ')).toBeUndefined();
   });
 
-  it.each([
-    ['1730368800', '2024-10-31T10:00:00Z'],
-    ['1730368800.123456789', '2024-10-31T10:00:00.123456789Z'],
-    ['1730368800.1234567891', '2024-10-31T10:00:00.123456789Z'],
-    ['1730368800123', '+56803-03-16T16:02:03Z'],
-    ['-5', '1969-12-31T23:59:55Z'],
-    ['1.5e9', '2017-07-14T02:40:00Z'],
-    ['1E400', '1970-01-01T00:00:00Z'],
-  ])('reads the number %s as epoch seconds: %s', (source, expected) => {
-    expect(instantFromJson(Number(source), source)).toBe(expected);
-  });
-
-  it.each([
-    [
-      '31556889864403200',
-      'Failed to deserialize java.time.Instant from timestamp value 31556889864403200: Instant exceeds minimum or maximum instant',
-    ],
-    [
-      '99999999999999999999',
-      'Numeric value (99999999999999999999) out of range of `long` (-9223372036854775808 - 9223372036854775807)',
-    ],
-    [
-      '1e19',
-      'Failed to deserialize java.time.Instant from decimal value 1E+19: Instant exceeds minimum or maximum instant',
-    ],
-  ])('rejects the number %s as Jackson does', (source, message) => {
-    expect(() => instantFromJson(Number(source), source)).toThrow(message);
-  });
-
-  it("rejects other JSON types with Jackson's messages", () => {
-    expect(() => instantFromJson(true)).toThrow('Unexpected token (VALUE_TRUE)');
-    expect(() => instantFromJson({})).toThrow('Unexpected token (START_OBJECT)');
-    expect(() => instantFromJson(['2024-01-15T10:00:00Z'])).toThrow('from Array value');
+  // Jackson reads a JSON number as epoch seconds (MS05 review: ISO-8601 strings only).
+  it.each([1730368800, 1730368800.5, -5, true, {}, ['2024-01-15T10:00:00Z']])('rejects the JSON value %j', (value) => {
+    expect(() => instantFromJson(value)).toThrow(InstantParseError);
   });
 
   it('formats a Date with millisecond precision', () => {

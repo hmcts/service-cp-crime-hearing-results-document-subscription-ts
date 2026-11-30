@@ -153,6 +153,12 @@ Deliberate differences:
   (8-4-4-4-12 hex, either case; MS05 review). Java parses them with `UUID.fromString`, which also
   accepts forms such as `1-1-1-1-1` (read as `00000001-0001-0001-0001-000000000001`); the port
   answers 400 (path id, header) or 403 (audited route) or 401 (token) as for any other invalid value.
+- An event's `timestamp` must be an ISO-8601 string (MS05 review). Java's Jackson
+  `InstantDeserializer` also reads epoch seconds, as a JSON number or a numeric string
+  (`1730368800`, `"1730368800.5"`), and answers a number too large for a `long` with its own 400;
+  the port answers all of them 400 `Invalid request body: timestamp must be an ISO-8601 date-time`.
+  The other ISO-8601 leniencies Jackson has (lower-case `t`/`z`, `24:00:00`, a leap second, `+00`
+  offsets) are kept, and accepted values are written back exactly as Java writes them.
 - An empty `X-Correlation-Id` header counts as absent and a correlation id is generated (MS05
   review). Java keeps the empty value: an audited route is refused (403), and `POST /notifications`
   fails when the event is queued (`UUID.fromString("")`), 400 `Invalid UUID string: ` for a known
@@ -206,8 +212,6 @@ Kept so that behaviour stays identical; each should be fixed in both.
 - An event without `custodyEstablishmentDetails` fails on every retry, 108 times in all.
 - Retries are not idempotent: each retry of an inbound event creates a new `documentId` and so new
   notifications.
-- `timestamp` also accepts epoch seconds, as a number or a numeric string (Jackson's
-  `InstantDeserializer`); a number too large for a `long` is a 400.
 - With the audit broker down, every audited request waits about 2 s for the library to try the
   broker again before it is served (or refused with block-on-failure). The port waits up to 3 s
   (one retry interval and a second, so that failover to the second broker still completes).

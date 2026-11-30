@@ -3,52 +3,34 @@
 // with a "Z", and 0, 3, 6 or 9 fraction digits. Doing the same here keeps request handling,
 // callbacks and queue messages byte-for-byte compatible with the Java service. Date alone would
 // drop anything below milliseconds and roll impossible dates over (30 February becomes 1 March).
+//
+// Deliberate difference from Java (MS05 review): only ISO-8601 strings are accepted. Jackson also
+// reads epoch seconds, as a JSON number or a numeric string ("1705314600", "1705314600.5"), and a
+// number too large for a long is a 400 with its own message.
 
-// A value Jackson cannot turn into an Instant; the message is Jackson's, without the "JSON parse
-// error: " prefix Spring adds.
+// A value that is not an ISO-8601 instant.
 export class InstantParseError extends Error {}
 
 const SECONDS_PER_DAY = 86_400n;
-const NANOS_PER_SECOND = 1_000_000_000n;
 // Instant.MIN and Instant.MAX.
 const MIN_SECOND = -31_557_014_167_219_200n;
 const MAX_SECOND = 31_556_889_864_403_199n;
-const LONG_MIN = -(2n ** 63n);
-const LONG_MAX = 2n ** 63n - 1n;
-const OUT_OF_RANGE = 'Instant exceeds minimum or maximum instant';
 
 interface Instant {
   seconds: bigint;
   nanos: number;
 }
 
-// A JSON value as InstantDeserializer reads it. `numberSource` is the number's text in the request,
-// which Jackson reads exactly (a JS number would round 1730368800.123456789). Returns undefined for
-// null and for an empty or blank string, which Jackson also turns into null.
-export function instantFromJson(value: unknown, numberSource?: string): string | undefined {
+// A JSON value as an ISO_INSTANT string. Returns undefined for null and for an empty or blank
+// string, which Jackson also turns into null.
+export function instantFromJson(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value === 'number') {
-    const source = numberSource ?? String(value);
-    // A JSON number with a fraction or an exponent is a float token, read as BigDecimal seconds.
-    if (/[.eE]/.test(source)) return format(fromDecimal(parseDecimal(source)!));
-    const seconds = BigInt(source);
-    if (seconds < LONG_MIN || seconds > LONG_MAX) {
-      throw new InstantParseError(
-        `Numeric value (${source}) out of range of \`long\` (-9223372036854775808 - 9223372036854775807)`,
-      );
-    }
-    return format(fromLong(seconds));
-  }
-  if (typeof value === 'string') return fromString(value);
-  if (Array.isArray(value)) {
-    throw new InstantParseError(
-      'Cannot deserialize value of type `java.time.Instant` from Array value (token `JsonToken.START_ARRAY`)',
-    );
-  }
-  const token = typeof value === 'boolean' ? (value ? 'VALUE_TRUE' : 'VALUE_FALSE') : 'START_OBJECT';
-  throw new InstantParseError(
-    `Unexpected token (${token}), expected one of [VALUE_STRING, VALUE_NUMBER_INT, VALUE_NUMBER_FLOAT] for \`java.time.Instant\` value`,
-  );
+  if (typeof value !== 'string') throw new InstantParseError('not a string');
+  const text = javaTrim(value);
+  if (text === '') return undefined;
+  const instant = parseIsoInstant(replaceZeroOffsetAsZ(text));
+  if (!instant) throw new InstantParseError('not an ISO-8601 instant');
+  return format(instant);
 }
 
 // The current time as ISO_INSTANT with millisecond precision.
@@ -65,28 +47,6 @@ export function timestampToInstant(value: string): string {
   return `${date}T${whole}${formatFraction(fraction)}Z`;
 }
 
-function fromString(raw: string): string | undefined {
-  const text = javaTrim(raw);
-  if (text === '') return undefined;
-  // InstantDeserializer reads "digits" and "digits.digits" (optionally signed) as epoch seconds.
-  if (/^[+-]?[0-9.]*$/.test(text)) {
-    const dots = text.split('.').length - 1;
-    if (dots === 0 && /^[+-]?\d+$/.test(text)) {
-      const seconds = BigInt(text);
-      if (seconds >= LONG_MIN && seconds <= LONG_MAX) return format(fromLong(seconds));
-    }
-    if (dots === 1) {
-      const decimal = parseDecimal(text);
-      if (decimal) return format(fromDecimal(decimal));
-    }
-  }
-  const instant = parseIsoInstant(replaceZeroOffsetAsZ(text));
-  if (!instant) {
-    throw new InstantParseError(`Cannot deserialize value of type \`java.time.Instant\` from String "${raw}"`);
-  }
-  return format(instant);
-}
-
 // String.trim(): strips every character up to and including the space from both ends.
 function javaTrim(value: string): string {
   let start = 0;
@@ -96,75 +56,9 @@ function javaTrim(value: string): string {
   return value.slice(start, end);
 }
 
-function fromLong(seconds: bigint): Instant {
-  if (seconds < MIN_SECOND || seconds > MAX_SECOND) {
-    throw new InstantParseError(
-      `Failed to deserialize java.time.Instant from timestamp value ${seconds}: ${OUT_OF_RANGE}`,
-    );
-  }
-  return { seconds, nanos: 0 };
-}
-
-interface Decimal {
-  unscaled: bigint;
-  scale: number;
-}
-
-// java.math.BigDecimal's parse of a plain or exponent-form number.
-function parseDecimal(text: string): Decimal | undefined {
-  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text);
-  if (!match) return undefined;
-  const [, sign, int = '', fraction = '', exponent = '0'] = match;
-  if (int === '' && fraction === '') return undefined;
-  const unscaled = BigInt(`${sign}${int}${fraction}` || '0');
-  return { unscaled, scale: fraction.length - Number(exponent) };
-}
-
-// Jackson's DecimalUtils.extractSecondsAndNanos followed by Instant.ofEpochSecond(seconds, nanos):
-// the value truncated towards zero to whole nanoseconds, with Java's long and int arithmetic.
-function fromDecimal(decimal: Decimal): Instant {
-  const { unscaled, scale } = decimal;
-  const precision = unscaled === 0n ? 1 : (unscaled < 0n ? -unscaled : unscaled).toString().length;
-  let seconds = 0n;
-  let nanos = 0n;
-  // No digits left of the point once multiplied by 10^9, or so large that nothing fits in a long.
-  if (precision - (scale - 9) > 0 && scale >= -63) {
-    seconds = BigInt.asIntN(64, truncatedShift(unscaled, -scale));
-    nanos = BigInt.asIntN(32, truncatedShift(unscaled, 9 - scale) - seconds * NANOS_PER_SECOND);
-  }
-  const floorSeconds = floorDiv(nanos, NANOS_PER_SECOND);
-  const total = seconds + floorSeconds;
-  const message = (detail: string) =>
-    `Failed to deserialize java.time.Instant from decimal value ${bigDecimalString(decimal)}: ${detail}`;
-  if (total < LONG_MIN || total > LONG_MAX) throw new InstantParseError(message('long overflow'));
-  if (total < MIN_SECOND || total > MAX_SECOND) throw new InstantParseError(message(OUT_OF_RANGE));
-  return { seconds: total, nanos: Number(nanos - floorSeconds * NANOS_PER_SECOND) };
-}
-
-// unscaled * 10^power, truncated towards zero.
-function truncatedShift(unscaled: bigint, power: number): bigint {
-  return power >= 0 ? unscaled * 10n ** BigInt(power) : unscaled / 10n ** BigInt(-power);
-}
-
 function floorDiv(a: bigint, b: bigint): bigint {
   const q = a / b;
   return a % b !== 0n && a < 0n !== b < 0n ? q - 1n : q;
-}
-
-// BigDecimal.toString(), for the error message.
-function bigDecimalString({ unscaled, scale }: Decimal): string {
-  const negative = unscaled < 0n;
-  const digits = (negative ? -unscaled : unscaled).toString();
-  const adjusted = -scale + (digits.length - 1);
-  let text: string;
-  if (scale >= 0 && adjusted >= -6) {
-    const padded = digits.padStart(scale + 1, '0');
-    text = scale === 0 ? padded : `${padded.slice(0, -scale)}.${padded.slice(-scale)}`;
-  } else {
-    const mantissa = digits.length > 1 ? `${digits[0]}.${digits.slice(1)}` : digits;
-    text = adjusted === 0 ? mantissa : `${mantissa}E${adjusted > 0 ? '+' : ''}${adjusted}`;
-  }
-  return negative ? `-${text}` : text;
 }
 
 function replaceZeroOffsetAsZ(text: string): string {

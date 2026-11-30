@@ -172,21 +172,24 @@ describe('POST /notifications', () => {
     },
   );
 
-  it.each([
-    ['1730368800.123456789', '2024-10-31T10:00:00.123456789Z'],
-    ['"1730368800.5"', '2024-10-31T10:00:00.500Z'],
-    ['1730368800', '2024-10-31T10:00:00Z'],
-  ])('reads the timestamp %s as epoch seconds, as Jackson does', async (timestamp, expected) => {
-    const body = JSON.stringify({ ...event, timestamp: 0 }).replace('"timestamp":0', `"timestamp":${timestamp}`);
-    const res = await t.app.inject({
-      method: 'POST',
-      url: '/notifications',
-      headers: { 'content-type': 'application/json' },
-      payload: body,
-    });
-    expect(res.statusCode).toBe(202);
-    expect(JSON.parse(t.queue.messages[0]!.message)).toMatchObject({ timestamp: expected });
-  });
+  // Jackson reads these as epoch seconds and Java queues them (MS05 review: ISO-8601 only).
+  it.each(['1730368800.123456789', '"1730368800.5"', '1730368800', '99999999999999999999'])(
+    'refuses the epoch-seconds timestamp %s',
+    async (timestamp) => {
+      const body = JSON.stringify({ ...event, timestamp: 0 }).replace('"timestamp":0', `"timestamp":${timestamp}`);
+      const res = await t.app.inject({
+        method: 'POST',
+        url: '/notifications',
+        headers: { 'content-type': 'application/json' },
+        payload: body,
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json<{ message: string }>().message).toBe(
+        'Invalid request body: timestamp must be an ISO-8601 date-time',
+      );
+      expect(t.queue.messages).toEqual([]);
+    },
+  );
 
   it('treats an empty timestamp as missing', async () => {
     const res = await postNotification({ ...event, timestamp: '' });
