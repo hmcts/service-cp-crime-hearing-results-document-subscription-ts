@@ -7,7 +7,13 @@ import { MaterialClient } from '../../src/clients/material-client.js';
 import { isValidEmail } from '../../src/email.js';
 import { isValidSignature, sign } from '../../src/hmac.js';
 import { fullSecretName } from '../../src/secret-store.js';
-import { processWithRetry, retryDelayMs, type WrappedMessage } from '../../src/servicebus/queues.js';
+import {
+  PermanentMessageError,
+  processWithRetry,
+  retryDelayMs,
+  type WrappedMessage,
+} from '../../src/servicebus/queues.js';
+import { documentIdFor } from '../../src/services/document-service.js';
 import { instantFromJson, InstantParseError, instantString, timestampToInstant } from '../../src/time.js';
 import { canonicalUuid } from '../../src/uuid.js';
 import { silentLogger } from '../helpers/logging.js';
@@ -144,7 +150,7 @@ describe('queue retries', () => {
     const onError = vi.fn();
     await processWithRetry('q', wrapped(2), () => Promise.reject(new Error('boom')), { maxTries: 5, requeue, onError });
     expect(requeue.queueMessage).toHaveBeenCalledWith('q', 'https://cb', '{}', 3);
-    expect(onError).toHaveBeenCalledWith(expect.any(Error), 3);
+    expect(onError).toHaveBeenCalledWith(expect.any(Error), 3, false);
   });
 
   it('throws once the tries are used up, so the message dead-letters', async () => {
@@ -157,6 +163,36 @@ describe('queue retries', () => {
       }),
     ).rejects.toThrow('boom');
     expect(requeue.queueMessage).not.toHaveBeenCalled();
+  });
+
+  // Java re-queues every failure until maxTries (MS05 review).
+  it('dead-letters a permanent failure on its first attempt', async () => {
+    const requeue = { queueMessage: vi.fn(() => Promise.resolve()) };
+    const onError = vi.fn();
+    const failure = new PermanentMessageError('cannot be processed');
+    await expect(
+      processWithRetry('q', wrapped(0), () => Promise.reject(failure), { maxTries: 5, requeue, onError }),
+    ).rejects.toBe(failure);
+    expect(onError).toHaveBeenCalledWith(failure, 1, true);
+    expect(requeue.queueMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('documentIdFor', () => {
+  const event = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+  const material = '6c198796-08bb-4803-b456-fa0c29ca6021';
+
+  it('gives the same version 5 UUID for the same event and material', () => {
+    const id = documentIdFor(event, material);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(documentIdFor(event, material)).toBe(id);
+  });
+
+  it('gives different ids for a different event or material', () => {
+    const id = documentIdFor(event, material);
+    expect(documentIdFor(material, event)).not.toBe(id);
+    expect(documentIdFor('3fa85f64-5717-4562-b3fc-2c963f66afa7', material)).not.toBe(id);
+    expect(documentIdFor(event, '6c198796-08bb-4803-b456-fa0c29ca6022')).not.toBe(id);
   });
 });
 

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { MaterialClient } from '../clients/material-client.js';
 import type { Db } from '../db/database.js';
@@ -25,7 +25,10 @@ export class DocumentService {
     private readonly maxBytes = 0,
   ) {}
 
-  async saveDocumentMapping(materialId: string, eventType: string): Promise<string> {
+  // The document id is derived from the event and its material (see documentIdFor), so a retry of
+  // the same event saves, and notifies subscribers with, the same id rather than a new one each time.
+  // Java generates a random id on every attempt (MS05 review: non-idempotent retries).
+  async saveDocumentMapping(eventId: string, materialId: string, eventType: string): Promise<string> {
     const eventTypeRow = await this.db
       .selectFrom('event_type')
       .select('id')
@@ -33,7 +36,7 @@ export class DocumentService {
       .executeTakeFirst();
     if (!eventTypeRow) throw statusError(400, `Unknown event type: ${eventType}`);
 
-    const documentId = randomUUID();
+    const documentId = documentIdFor(eventId, materialId);
     this.log.info(`saving DocumentMapping materialId:${materialId} to documentId:${documentId}`);
     await this.db
       .insertInto('document_mapping')
@@ -43,6 +46,7 @@ export class DocumentService {
         event_type_id: eventTypeRow.id,
         created_at: new Date(),
       })
+      .onConflict((oc) => oc.column('document_id').doNothing())
       .execute();
     return documentId;
   }
@@ -141,4 +145,17 @@ export class DocumentService {
       .executeTakeFirstOrThrow();
     return Number(row.count);
   }
+}
+
+// A name-based (version 5, SHA-1) UUID of the event id and the material id, in this service's own
+// namespace. It is not guessable without the event id, and the download still checks that the
+// caller's subscription owns the document's event type.
+const DOCUMENT_ID_NAMESPACE = Buffer.from('6f0d5c2e8a4b4f1e9c3d2b7a1e5f8c40', 'hex');
+
+export function documentIdFor(eventId: string, materialId: string): string {
+  const hash = createHash('sha1').update(DOCUMENT_ID_NAMESPACE).update(`${eventId}/${materialId}`).digest();
+  hash[6] = (hash[6]! & 0x0f) | 0x50;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

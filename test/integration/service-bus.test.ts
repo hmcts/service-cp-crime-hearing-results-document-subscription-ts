@@ -2,7 +2,12 @@ import { ServiceBusAdministrationClient, ServiceBusClient, type ServiceBusReceiv
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HttpStatusError } from '../../src/clients/http.js';
 import { currentCorrelationId, requestContext } from '../../src/context.js';
-import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, QUEUE_NAMES } from '../../src/servicebus/queues.js';
+import {
+  NOTIFICATIONS_INBOUND_QUEUE,
+  NOTIFICATIONS_OUTBOUND_QUEUE,
+  PermanentMessageError,
+  QUEUE_NAMES,
+} from '../../src/servicebus/queues.js';
 import { ServiceBus } from '../../src/servicebus/service-bus.js';
 import { canRun } from '../helpers/integration.js';
 import { capturingLogger } from '../helpers/logging.js';
@@ -111,6 +116,7 @@ describe.skipIf(!canRun('service-bus', ENABLED))('Service Bus', { timeout: TIMEO
       if (message === 'not-found-once' && calls.filter((call) => call.message === message).length === 1) {
         return Promise.reject(new HttpStatusError(404, ''));
       }
+      if (message === 'permanent') return Promise.reject(new PermanentMessageError('cannot be processed'));
       return message.startsWith('fail')
         ? Promise.reject(new Error(`handler failed for ${message}`))
         : Promise.resolve();
@@ -161,6 +167,23 @@ describe.skipIf(!canRun('service-bus', ENABLED))('Service Bus', { timeout: TIMEO
       message: `handleMessage ${NOTIFICATIONS_INBOUND_QUEUE} failureCount:1 of 3 tries with exception 404 not found `,
     });
     expect(retry).not.toHaveProperty('err');
+  });
+
+  // MS05 review: Java retries every failure until maxTries.
+  it('dead-letters a permanent failure after one attempt', async () => {
+    await serviceBus.queueMessage(NOTIFICATIONS_INBOUND_QUEUE, null, 'permanent', 0);
+    const deadLetter = raw.createReceiver(NOTIFICATIONS_INBOUND_QUEUE, {
+      subQueueType: 'deadLetter',
+      skipParsingBodyAsJson: true,
+    });
+    let dead: ServiceBusReceivedMessage[] = [];
+    await until(async () => (dead = await deadLetter.peekMessages(10)).length > 0);
+    await deadLetter.close();
+
+    expect(calls.filter((call) => call.message === 'permanent')).toHaveLength(1);
+    expect(dead.map((message) => JSON.parse((message.body as Buffer).toString('utf8')) as unknown)).toEqual([
+      expect.objectContaining({ message: 'permanent', failureCount: 0 }),
+    ]);
   });
 
   it('clears only dead-lettered messages older than the retention', async () => {

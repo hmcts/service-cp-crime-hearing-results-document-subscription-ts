@@ -37,16 +37,26 @@ export function retryDelayMs(retryDelaysMs: number[], failureCount: number): num
   return retryDelaysMs[Math.min(failureCount, retryDelaysMs.length - 1)]!;
 }
 
+// A failure no retry can fix (a message the handler can never process): dead-lettered on the first
+// attempt instead of being re-queued until maxTries (MS05 review; Java retries every failure).
+export class PermanentMessageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PermanentMessageError';
+  }
+}
+
 export interface RetryPolicy {
   maxTries: number;
   requeue: QueueSender;
-  onError: (err: unknown, failureCount: number) => void;
+  // final: no further attempt will be made; the message is dead-lettered.
+  onError: (err: unknown, failureCount: number, final: boolean) => void;
 }
 
 // ServiceBusProcessorService.handleMessage: run the handler; on failure re-queue a copy with the next
 // failure count (and so the next retry delay) and swallow the error, so this delivery completes.
-// Once the tries are used up, rethrow so the message is abandoned and, with maxDeliveryCount 1,
-// dead-lettered.
+// Once the tries are used up, or for a PermanentMessageError, rethrow so the message is abandoned
+// and, with maxDeliveryCount 1, dead-lettered.
 export async function processWithRetry(
   queueName: string,
   wrapped: WrappedMessage,
@@ -57,8 +67,9 @@ export async function processWithRetry(
     await handler(queueName, wrapped.targetUrl, wrapped.message);
   } catch (err) {
     const failureCount = wrapped.failureCount + 1;
-    policy.onError(err, failureCount);
-    if (failureCount >= policy.maxTries) throw err;
+    const final = failureCount >= policy.maxTries || err instanceof PermanentMessageError;
+    policy.onError(err, failureCount, final);
+    if (final) throw err;
     await policy.requeue.queueMessage(queueName, wrapped.targetUrl, wrapped.message, failureCount);
   }
 }

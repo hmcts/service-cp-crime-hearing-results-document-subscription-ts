@@ -4,7 +4,12 @@ import type { AddressInfo } from 'node:net';
 import { request } from 'undici';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sign } from '../../src/hmac.js';
-import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE } from '../../src/servicebus/queues.js';
+import {
+  NOTIFICATIONS_INBOUND_QUEUE,
+  NOTIFICATIONS_OUTBOUND_QUEUE,
+  PermanentMessageError,
+} from '../../src/servicebus/queues.js';
+import { documentIdFor } from '../../src/services/document-service.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { startStubServer, type StubServer } from '../helpers/stub-server.js';
 import { buildTestApp, type TestApp } from '../helpers/test-app.js';
@@ -300,14 +305,45 @@ describe('inbound and outbound processing', () => {
     );
   });
 
-  it('fails an event without custody details, as the Java mapper does', async () => {
+  // Java fails in its mapper, after the Material lookup and the mapping, on every retry (108 in all
+  // with the default retry settings). MS05 review: a permanent failure, dead-lettered at once.
+  it('fails an event without custody details permanently, before looking anything up', async () => {
     await subscribe('33333333-3333-3333-3333-333333333333', 'https://subscriber.example.org/x');
     const { custodyEstablishmentDetails: _omitted, ...defendant } = event.defendant;
     await postNotification({ ...event, defendant });
     const inbound = t.queue.messages.shift()!;
-    await expect(t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message)).rejects.toThrow(
-      'custodyEstablishmentDetails',
-    );
+    const mappings = () => database.db.selectFrom('document_mapping').selectAll().execute();
+    const before = await mappings();
+    await expect(
+      t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message),
+    ).rejects.toBeInstanceOf(PermanentMessageError);
+    expect(material.requests).toEqual([]);
+    expect(await mappings()).toEqual(before);
+    expect(t.queue.messages).toEqual([]);
+  });
+
+  // Java saves a new random document id on every attempt, so each retry sends subscribers a new
+  // document id (MS05 review). Here a retry reuses the id: one mapping, the same signed notification.
+  it('reuses the document id when an inbound event is processed again', async () => {
+    await subscribe('abababab-0000-4000-8000-000000000001', 'https://subscriber.example.org/r');
+    const retried = { ...event, eventId: '5ea1c0de-0000-4000-8000-000000000001' };
+    await postNotification(retried);
+    const inbound = t.queue.messages.shift()!;
+    await t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message);
+    const first = t.queue.messages.splice(0);
+    await t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message);
+    const second = t.queue.messages.splice(0);
+
+    const documentId = documentIdFor(retried.eventId, MATERIAL_ID);
+    const mappings = await database.db
+      .selectFrom('document_mapping')
+      .select('document_id')
+      .where('document_id', '=', documentId)
+      .execute();
+    expect(mappings).toHaveLength(1);
+    expect(first.length).toBeGreaterThan(0);
+    expect(second.map((m) => [m.targetUrl, m.message])).toEqual(first.map((m) => [m.targetUrl, m.message]));
+    expect(first[0]!.message).toContain(documentId);
   });
 });
 

@@ -4,7 +4,12 @@ import type { Db } from '../db/database.js';
 import type { components } from '../generated/api.js';
 import type { HmacManager } from '../hmac.js';
 import { namedLogger, type Logger } from '../logger.js';
-import { NOTIFICATIONS_INBOUND_QUEUE, NOTIFICATIONS_OUTBOUND_QUEUE, type QueueSender } from '../servicebus/queues.js';
+import {
+  NOTIFICATIONS_INBOUND_QUEUE,
+  NOTIFICATIONS_OUTBOUND_QUEUE,
+  PermanentMessageError,
+  type QueueSender,
+} from '../servicebus/queues.js';
 import type { EventPayload } from '../validation.js';
 import type { DocumentService } from './document-service.js';
 import { optional } from '../optional.js';
@@ -91,10 +96,15 @@ export class NotificationService {
     this.serviceLog.info(
       `processInboundEvent eventId:${event.eventId} materialId:${event.materialId} eventType:${event.eventType}`,
     );
+    // Checked before anything is looked up or stored: retrying cannot fix it, so the message is
+    // dead-lettered at once. Java fails in its mapper on every retry, 108 times in all.
+    if (!event.defendant.custodyEstablishmentDetails) {
+      throw new PermanentMessageError('defendant.custodyEstablishmentDetails is null');
+    }
     this.materialLog.info(`getMaterialMetadata materialId:${event.materialId}`);
     // A 404 here means Material has not got the document yet; the queue retries later.
     const metadata = await this.material.getMetadata(event.materialId);
-    const documentId = await this.documents.saveDocumentMapping(metadata.materialId, event.eventType);
+    const documentId = await this.documents.saveDocumentMapping(event.eventId, metadata.materialId, event.eventType);
     this.serviceLog.info(`processInboundEvent complete eventId:${event.eventId} documentId:${documentId}`);
 
     const subscribers = await this.db
@@ -131,11 +141,11 @@ export class NotificationService {
   }
 }
 
-// NotificationMapper. Like the Java mapper this needs custodyEstablishmentDetails; an event without
-// it fails and is retried until it dead-letters (see README, known issues).
+// NotificationMapper. Like the Java mapper this needs custodyEstablishmentDetails, which
+// processInboundEvent has checked.
 function toNotificationPayload(documentId: string, event: EventPayload): EventNotificationPayload {
   const custody = event.defendant.custodyEstablishmentDetails;
-  if (!custody) throw new TypeError('defendant.custodyEstablishmentDetails is null');
+  if (!custody) throw new PermanentMessageError('defendant.custodyEstablishmentDetails is null');
   return {
     eventType: event.eventType,
     hearingId: event.hearingId,

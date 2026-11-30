@@ -159,6 +159,15 @@ Deliberate differences:
   the port answers all of them 400 `Invalid request body: timestamp must be an ISO-8601 date-time`.
   The other ISO-8601 leniencies Jackson has (lower-case `t`/`z`, `24:00:00`, a leap second, `+00`
   offsets) are kept, and accepted values are written back exactly as Java writes them.
+- Inbound retries reuse the document id (MS05 review). The `documentId` is a name-based (v5) UUID
+  of the event id and the material id, and the mapping is inserted with `ON CONFLICT DO NOTHING`,
+  so processing an event again stores no second mapping and sends subscribers the same document id
+  and the same signed notification. Java stores a new random `documentId` on every attempt, so each
+  retry sends new notifications for the same document.
+- An event without `custodyEstablishmentDetails` is dead-lettered on its first attempt, before the
+  Material lookup (`PermanentMessageError`, logged as `handleMessage FAILED FINALLY`). Java fails in
+  its mapper after storing a mapping, and retries it until the tries run out (108 attempts with the
+  default settings).
 - An empty `X-Correlation-Id` header counts as absent and a correlation id is generated (MS05
   review). Java keeps the empty value: an audited route is refused (403), and `POST /notifications`
   fails when the event is queued (`UUID.fromString("")`), 400 `Invalid UUID string: ` for a known
@@ -209,9 +218,11 @@ the lines of TypeScript that exist only for parity (610 in all).
 
 Kept so that behaviour stays identical; each should be fixed in both.
 
-- An event without `custodyEstablishmentDetails` fails on every retry, 108 times in all.
-- Retries are not idempotent: each retry of an inbound event creates a new `documentId` and so new
-  notifications.
+- An inbound retry that fails after some subscribers' notifications were queued queues them again
+  (at-least-once delivery, as in Java). In the port the repeated notification is byte-identical,
+  same `documentId` and signature, so a subscriber can de-duplicate on `documentId`; removing the
+  repeat altogether would need Service Bus duplicate detection on the queues, which both services
+  create without.
 - With the audit broker down, every audited request waits about 2 s for the library to try the
   broker again before it is served (or refused with block-on-failure). The port waits up to 3 s
   (one retry interval and a second, so that failover to the second broker still completes).

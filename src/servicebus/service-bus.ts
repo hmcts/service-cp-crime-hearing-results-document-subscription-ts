@@ -223,7 +223,7 @@ export class ServiceBus implements QueueSender {
       processWithRetry(queueName, wrapped, handler, {
         maxTries: this.config.maxTries,
         requeue: this,
-        onError: (err, failureCount) => {
+        onError: (err, failureCount, final) => {
           // A 404 (Material has no document yet) is the expected retry and Java logs it as a warning.
           if (err instanceof HttpStatusError && err.statusCode === 404) {
             this.log.warn(
@@ -235,7 +235,7 @@ export class ServiceBus implements QueueSender {
               `handleMessage ${queueName} failureCount:${failureCount} of ${this.config.maxTries} tries with exception: ${messageOf(err)}`,
             );
           }
-          if (failureCount >= this.config.maxTries) this.log.error('handleMessage FAILED FINALLY');
+          if (final) this.log.error('handleMessage FAILED FINALLY');
         },
       }),
     );
