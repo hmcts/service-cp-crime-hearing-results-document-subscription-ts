@@ -1,0 +1,58 @@
+OK   root
+OK   health
+OK   event types
+OK   no token
+OK   basic scheme
+OK   empty bearer
+OK   malformed token
+OK   token without azp
+OK   azp not a uuid
+OK   unknown path
+OK   invalid correlation id (audited)
+OK   create
+OK   create duplicate
+OK   create for client B
+OK   create: no endpoint
+OK   create: http URL
+OK   create: empty event types
+OK   create: absent event types
+OK   create: null event types
+OK   create: two errors
+OK   create: unknown event types
+OK   create: malformed JSON
+OK   create: no body
+OK   create: text/plain
+OK   create: event types not a list
+OK   get
+OK   get: another client's subscription
+OK   get: unknown id
+OK   get: malformed id
+OK   update
+OK   update: invalid
+OK   update: unknown id
+OK   get after update
+OK   rotate: wrong key
+OK   rotate: no key
+OK   rotate
+OK   document: download, Material declares the length
+OK   document: download, Material sends it chunked
+OK   document: unknown
+OK   document: another client's subscription
+OK   document: malformed id
+OK   document: invalid correlation id (not audited)
+OK   hearing events (not implemented)
+OK   notification: unknown event type
+OK   notification: missing fields
+OK   notification: bad uuid
+OK   notification: bad timestamp
+OK   notification: nested errors
+OK   notification: introspection payload
+OK   mock callback: no headers
+OK   mock callback: bad signature
+OK   mock callback: received
+OK   delete
+OK   get after delete
+OK   delete again, JSON content type and no body
+OK   audit messages (56 java, 56 ts)
+
+56/56 match

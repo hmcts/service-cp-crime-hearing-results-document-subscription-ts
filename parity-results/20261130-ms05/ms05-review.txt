@@ -1,0 +1,86 @@
+OK   root
+OK   health
+OK   event types
+OK   no token
+OK   basic scheme
+OK   empty bearer
+OK   malformed token
+OK   token without azp
+OK   azp not a uuid
+OK   unknown path
+OK   invalid correlation id (audited)
+OK   create
+OK   create duplicate
+OK   create for client B
+OK   create: no endpoint
+OK   create: http URL
+OK   create: empty event types
+OK   create: absent event types
+OK   create: null event types
+OK   create: two errors
+OK   create: unknown event types
+DIFF create: malformed JSON
+    body
+      java: {"error":"invalid_request","message":"JSON parse error: Unexpected character ('o' (code 111)): was expecting double-quote to start property name"}
+      ts:   {"error":"invalid_request","message":"Malformed JSON request body"}
+OK   create: no body
+OK   create: text/plain
+DIFF create: event types not a list
+    body
+      java: {"error":"invalid_request","message":"JSON parse error: Cannot deserialize value of type `java.util.ArrayList<java.lang.String>` from String value (token `JsonToken.VALUE_STRING`)"}
+      ts:   {"error":"invalid_request","message":"Invalid request body: eventTypes must be a list"}
+OK   get
+OK   get: another client's subscription
+OK   get: unknown id
+DIFF get: malformed id
+    body
+      java: {"error":"invalid_request","message":"Method parameter 'clientSubscriptionId': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: abc"}
+      ts:   {"error":"invalid_request","message":"clientSubscriptionId must be a UUID"}
+OK   update
+OK   update: invalid
+OK   update: unknown id
+OK   get after update
+OK   rotate: wrong key
+OK   rotate: no key
+OK   rotate
+OK   document: download, Material declares the length
+OK   document: download, Material sends it chunked
+OK   document: unknown
+OK   document: another client's subscription
+DIFF document: malformed id
+    body
+      java: {"error":"invalid_request","message":"Method parameter 'documentId': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: abc"}
+      ts:   {"error":"invalid_request","message":"documentId must be a UUID"}
+DIFF document: invalid correlation id (not audited)
+    body
+      java: {"error":"invalid_request","message":"Method parameter 'X-Correlation-Id': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: zzz"}
+      ts:   {"error":"invalid_request","message":"X-Correlation-Id must be a UUID"}
+DIFF hearing events (not implemented)
+    body
+      java: No @AuditDetail annotation on handler
+      ts:   Audit failure
+OK   notification: unknown event type
+OK   notification: missing fields
+DIFF notification: bad uuid
+    body
+      java: {"error":"invalid_request","message":"JSON parse error: Cannot deserialize value of type `java.util.UUID` from String \"abc\": UUID has to be represented by standard 36-char representation"}
+      ts:   {"error":"invalid_request","message":"Invalid request body: eventId must be a UUID"}
+DIFF notification: bad timestamp
+    body
+      java: {"error":"invalid_request","message":"JSON parse error: Cannot deserialize value of type `java.time.Instant` from String \"2024-01-15\": Failed to deserialize `java.time.Instant` (with format 'ParseCaseSensitive(false)Instant()'): (java.time.format.DateTimeParseException) Text '2024-01-15' could not be parsed at index 10"}
+      ts:   {"error":"invalid_request","message":"Invalid request body: timestamp must be an ISO-8601 date-time"}
+OK   notification: nested errors
+OK   notification: introspection payload
+DIFF mock callback: no headers
+    status 500 vs 400
+    body
+      java: {"error":"internal_error","message":"Required request header 'X-Key-Id' for method parameter type String is not present"}
+      ts:   {"error":"invalid_request","message":"Missing request header 'X-Key-Id'"}
+OK   mock callback: bad signature
+OK   mock callback: received
+OK   delete
+OK   get after delete
+OK   delete again, JSON content type and no body
+OK   audit messages (56 java, 56 ts)
+
+47/56 match

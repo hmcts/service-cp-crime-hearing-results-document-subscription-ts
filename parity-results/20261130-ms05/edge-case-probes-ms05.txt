@@ -1,0 +1,14 @@
+path id 1-1-1-1-1                            java 404 {"error":"not_found","message":"Client not found for the provided clientId and subscriptionId"}
+path id 1-1-1-1-1                            ts 400 {"error":"invalid_request","message":"clientSubscriptionId must be a UUID"}
+X-Correlation-Id 1-1-1-1-1 (audited)         java 200 {"events":[{"category":"REGISTER","displayName":"Prison court register","eventName":"PRISON_COURT_REGISTER_GENERATED"},{"category":"WARRANT","displayName":"Warr
+X-Correlation-Id 1-1-1-1-1 (audited)         ts 403 X-Correlation-Id is not a valid UUID
+empty X-Correlation-Id (audited)             java 403 Failed to find correlationId in header or MDC
+empty X-Correlation-Id (audited)             ts 200 {"events":[{"category":"REGISTER","displayName":"Prison court register","eventName":"PRISON_COURT_REGISTER_GENERATED"},{"category":"WARRANT","displayName":"Warr
+notification, empty X-Correlation-Id         java 400 {"error":"invalid_request","message":"Invalid UUID string: "}
+notification, empty X-Correlation-Id         ts 202 
+notification, timestamp 1730368800           java 202 
+notification, timestamp 1730368800           ts 400 {"error":"invalid_request","message":"Invalid request body: timestamp must be an ISO-8601 date-time"}
+notification, timestamp "1730368800.5"       java 202 
+notification, timestamp "1730368800.5"       ts 400 {"error":"invalid_request","message":"Invalid request body: timestamp must be an ISO-8601 date-time"}
+notification, timestamp 99999999999999999999 java 400 {"error":"invalid_request","message":"JSON parse error: Numeric value (99999999999999999999) out of range of `long` (-9223372036854775808 - 9223372036854775807)
+notification, timestamp 99999999999999999999 ts 400 {"error":"invalid_request","message":"Invalid request body: timestamp must be an ISO-8601 date-time"}
