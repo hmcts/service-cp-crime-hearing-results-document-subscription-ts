@@ -1,6 +1,7 @@
 dist
 coverage
 bench-results
+parity-results
 src/generated
 package-lock.json
 openapi
