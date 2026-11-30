@@ -4,7 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
-  # The Service Bus emulator tests (job service-bus) run on a schedule and by hand.
+  # The full suite with the Service Bus emulator (job service-bus) runs on a schedule and by hand;
+  # its Service Bus tests also run on every pull request and push (job service-bus-smoke).
   schedule:
     - cron: '30 2 * * 1-5'
   workflow_dispatch:
@@ -80,8 +81,34 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE"
           image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress hrds-ts:ci
 
-  # The whole suite against the full local stack, Service Bus emulator included: retry, dead-letter
-  # and raw-body handling are only tested there. Nightly on weekdays, or from the Actions tab.
+  # The Service Bus tests on every pull request and push (MS05 review): the emulator alone, and only
+  # test/integration/service-bus.test.ts, which covers the highest-risk queue behaviour: the raw
+  # AMQP body and envelope, retry with the failure count and delay, dead-lettering after the last
+  # try and on a permanent failure, and the dead-letter purge. The full suite stays in service-bus.
+  service-bus-smoke:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Start the Service Bus emulator
+        run: stack/servicebus.sh
+      - name: Service Bus tests, nothing skipped
+        run: npx vitest run --project integration test/integration/service-bus.test.ts
+        env:
+          TEST_SERVICE_BUS: '1'
+          TEST_REQUIRE: service-bus
+      - name: Emulator logs
+        if: failure()
+        run: docker logs hrds-servicebus 2>&1 | tail -200
+
+  # The whole suite against the full local stack, Service Bus emulator included. Nightly on
+  # weekdays, or from the Actions tab.
   service-bus:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

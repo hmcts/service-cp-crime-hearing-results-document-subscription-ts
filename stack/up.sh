@@ -22,14 +22,8 @@ run hrds-db -p 5433:5432 \
   -e POSTGRES_DB=appdb -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
   postgres:18-alpine
 
-run hrds-sqledge --platform linux/amd64 --network-alias sqledge \
-  -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Str0ngPassword!' \
-  mcr.microsoft.com/azure-sql-edge:latest
-
-run hrds-servicebus -p 5672:5672 -p 5300:5300 \
-  -v "$PWD/service-bus-config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro" \
-  -e SQL_SERVER=sqledge -e 'MSSQL_SA_PASSWORD=Str0ngPassword!' -e ACCEPT_EULA=Y -e SQL_WAIT_INTERVAL=60 \
-  mcr.microsoft.com/azure-messaging/servicebus-emulator:latest
+# The Service Bus emulator and its SQL Edge (stack/servicebus.sh, also used on its own by CI).
+WAIT=0 ./servicebus.sh
 
 # Material stubs and the subscriber callback, from the Java repo's apiTest mappings. HTTPS on 8443
 # (certificate from the local CA) because callbackUrl must be https. The request journal records
