@@ -108,6 +108,15 @@ Deliberate differences:
   timestamps) have millisecond precision; Java's have up to nanoseconds. Stored timestamps are
   returned with the microseconds Postgres keeps, as Java returns them.
 - The HMAC signature is compared in constant time (Java used `String.equals`).
+- The audit broker's host name is verified (MS05 review). Both services connect to Artemis over TLS
+  and check the certificate chain against the trust store; the Java audit library connects with
+  `verifyHost=false`, so any certificate from a trusted CA is accepted for either broker host. The
+  port uses Node's default host check: the broker's certificate must name the host in
+  `ARTEMIS_HOST_PRIMARY` / `ARTEMIS_HOST_SECONDARY` (the stack's certificate names `hrds-artemis`
+  and `localhost`), otherwise the audit connection is refused and logged
+  (`test/integration/audit-sender.test.ts` checks a matching certificate, a trusted certificate for
+  another host and a connection by IP address). Before deployment, confirm the brokers'
+  certificates name the hosts the service is configured with.
 - If sending the RESPONSE audit message fails and `AUDIT_BLOCK_ON_FAILURE` is false (the default),
   the Java audit library runs the request handler a second time, on a request body it has already
   read. Against `hrds-java:original`, with a broker that refused the RESPONSE message, a create,
@@ -178,15 +187,6 @@ Kept so that behaviour stays identical; each should be fixed in both.
   the RESPONSE message; `subscriptions.test.ts` has a test for each write. Options include
   returning the committed response, or sending the RESPONSE message before the transaction
   commits.
-
-- **Security: the audit broker's host name is not verified.** Both services connect to Artemis
-  over TLS and check the broker's certificate chain against the trust store, but not that the
-  certificate names the host: the Java audit library connects with `verifyHost=false`, and the
-  port overrides `checkServerIdentity` to do the same (`src/audit/audit.ts`, `tlsOptions`). Any
-  certificate from a trusted CA is therefore accepted for either broker, so whoever holds one could
-  stand in for the broker and read the audit stream. Turning verification on needs the brokers'
-  certificates to name the hosts the services connect to, and should be done in both services
-  together.
 
 - Error responses include internal details (Java method signatures and class names in some
   messages; the port reproduces the text).
