@@ -7,6 +7,11 @@ Postgres schema and Flyway migrations, the same Service Bus queues and message f
 HMAC-signed callbacks and the same audit messages to Artemis, so either service can take over from
 the other on the same database and queues.
 
+**Branch `ms05-review`**: `main` (the like-for-like parity port, 2bdf021) with the MS05 code review
+applied. Some of its changes deliberately break parity with Java; each is listed under "Deliberate
+differences" below and in [MS05-REVIEW.md](MS05-REVIEW.md), with the evidence and the parity
+results for both branches.
+
 Node 22, Fastify 5, Kysely + pg, `@azure/service-bus`, `@azure/keyvault-secrets`, jose, rhea, croner,
 prom-client, pino. Tests with Vitest against a real Postgres.
 
@@ -98,6 +103,12 @@ Two scripts compare the services, both against the local stack and both with tok
   events matched on the Material request and headers, the callback paths and headers, the exact
   callback body, valid HMAC signatures, the stored document mapping, and no callback to a subscriber
   of another event type.
+
+On `ms05-review` (30 Nov 2026, against `hrds-java:original`) `parity-check.ts` gives 47/56: the
+56 audit messages match, and the 9 requests that differ differ only in the error message (and, for
+`/mock-callback` without headers, 400 instead of 500), as the MS05 review intended; `main` gave
+56/56 in the same session. The queue flow matches except that an event sent again reuses its
+document mapping. Details in [MS05-REVIEW.md](MS05-REVIEW.md) and `parity-results/20261130-ms05/`.
 
 These are bounded checks of the cases they contain, not a proof of full equivalence. The log lines
 the Java service's KQL alerts, charts and dashboards match are checked by
@@ -220,7 +231,7 @@ the lines of TypeScript that exist only for parity (610 in all).
 
 ## Known issues in both services
 
-Kept so that behaviour stays identical; each should be fixed in both.
+What remains after the MS05 review's fixes (listed under "Deliberate differences"); Java has these too.
 
 - An inbound retry that fails after some subscribers' notifications were queued queues them again
   (at-least-once delivery, as in Java). In the port the repeated notification is byte-identical,
@@ -263,4 +274,8 @@ kept as [`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch).
 
 ## Benchmarks and code comparison
 
-See [BENCHMARKS.md](BENCHMARKS.md) and [CODE-COMPARISON.md](CODE-COMPARISON.md).
+See [BENCHMARKS.md](BENCHMARKS.md) and [CODE-COMPARISON.md](CODE-COMPARISON.md). Pod sizing for the
+tested worst case (25 concurrent 10 MiB downloads) is a **100 Mi request and 720 Mi limit** for TS
+(768 Mi / 1,344 Mi for Java); the 128 MiB figure in earlier reports is superseded. If Material always
+declares the document's length, about 230 Mi is enough. Those figures were measured on `main`
+(981da15); `ms05-review` has not been benchmarked yet (BENCHMARKS.md, "MS05 review branch").

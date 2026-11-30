@@ -5,6 +5,11 @@ Java measured on 2026-10-28 against `service-cp-crime-hearing-results-document-s
 below in any material way). TS figures re-measured on 2026-11-19, after the third review (the
 section "Found by the third review" below). Performance figures are in [BENCHMARKS.md](BENCHMARKS.md).
 
+On `ms05-review` (the MS05 code review applied) the production code is 3,405 lines against 3,515 on `main` at
+2bdf021 (both measured on 30 Nov 2026), and there are 295 tests against 280: see [MS05-REVIEW.md](MS05-REVIEW.md).
+That branch drops the `UUID.fromString` port, the epoch-seconds half of `time.ts` and the number-source JSON parser
+from "What parity costs" below. The figures on this page are for `main`.
+
 ## Lines of code
 
 "Code" excludes blank lines and comments; the figure in brackets includes comments. Generated OpenAPI code is excluded on both sides (Java
