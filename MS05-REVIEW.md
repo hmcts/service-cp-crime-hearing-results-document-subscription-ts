@@ -126,6 +126,8 @@ only, as on `main`), `build`, `docker build -t hrds-ts:ms05 .` and `scripts/smok
 | 45989028847 | 2bdf021 | schedule, 27 Nov | service-bus ✔ |
 | 46415522564 | 2bdf021 | schedule, 30 Nov | service-bus ✔ (280 passed, nothing skipped; 94.9% lines) |
 | 46476483051 | 4b2aa23 (`ms05-review`) | workflow_dispatch, 30 Nov | build ✔ (289 passed, 6 Service Bus skipped), image ✔, service-bus-smoke ✔ (6 passed), service-bus ✔ (295 passed, nothing skipped) |
+| 46478271599 | dd3773a (`ms05-review`) | workflow_dispatch, 30 Nov | build ✘ (`format:check` on the raw JSON in `parity-results/`; fixed in b7b8d30 by adding it to `.prettierignore`), image ✔, service-bus-smoke ✔, service-bus ✔ |
+| 46479088269 | b7b8d30 (`ms05-review`, last code, workflow or stack change) | workflow_dispatch, 30 Nov | build ✔ (289 passed, 6 Service Bus skipped; 93.38% lines), image ✔, service-bus-smoke ✔, service-bus ✔ (295 passed, nothing skipped; 95.03% lines) |
 
 On a scheduled run only `service-bus` runs (`build` and `image` are `if: github.event_name != 'schedule'`); on a
 push only `build` and `image` ran before this branch. The workflow runs on pushes to `main` and on pull requests,
