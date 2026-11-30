@@ -149,6 +149,14 @@ Deliberate differences:
 - `MATERIAL_DOCUMENT_MAX_BYTES` (default 0, no limit, as in Java) refuses a larger document with
   500 `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (<n>)`, before anything is sent.
 - A request body over 1 MiB gets 413 (Fastify's limit; Spring has none for JSON).
+- UUIDs in path ids, the `X-Correlation-Id` header and the token's `azp` claim must be canonical
+  (8-4-4-4-12 hex, either case; MS05 review). Java parses them with `UUID.fromString`, which also
+  accepts forms such as `1-1-1-1-1` (read as `00000001-0001-0001-0001-000000000001`); the port
+  answers 400 (path id, header) or 403 (audited route) or 401 (token) as for any other invalid value.
+- An empty `X-Correlation-Id` header counts as absent and a correlation id is generated (MS05
+  review). Java keeps the empty value: an audited route is refused (403), and `POST /notifications`
+  fails when the event is queued (`UUID.fromString("")`), 400 `Invalid UUID string: ` for a known
+  event type and 202 for an unknown one.
 - Error responses carry no internal details (MS05 review). Java's include exception and database
   messages, Java type and class names and Material's response body. The port answers every 5xx with
   `An unexpected error occurred` (same status and `error` code), an upstream 4xx with `Upstream
@@ -198,11 +206,6 @@ Kept so that behaviour stays identical; each should be fixed in both.
 - An event without `custodyEstablishmentDetails` fails on every retry, 108 times in all.
 - Retries are not idempotent: each retry of an inbound event creates a new `documentId` and so new
   notifications.
-- `POST /notifications` with an empty `X-Correlation-Id` header is accepted by the header check
-  (Spring treats it as absent) but then fails when the event is queued (`UUID.fromString("")`), so
-  a known event type gets 400 `Invalid UUID string: ` and an unknown one 202.
-- Path ids and the `X-Correlation-Id` header are parsed with `UUID.fromString`, which accepts
-  non-canonical forms such as `1-1-1-1-1` (read as `00000001-0001-0001-0001-000000000001`).
 - `timestamp` also accepts epoch seconds, as a number or a numeric string (Jackson's
   `InstantDeserializer`); a number too large for a `long` is a 400.
 - With the audit broker down, every audited request waits about 2 s for the library to try the

@@ -9,7 +9,7 @@ import { isValidSignature, sign } from '../../src/hmac.js';
 import { fullSecretName } from '../../src/secret-store.js';
 import { processWithRetry, retryDelayMs, type WrappedMessage } from '../../src/servicebus/queues.js';
 import { instantFromJson, InstantParseError, instantString, timestampToInstant } from '../../src/time.js';
-import { parseJavaUuid } from '../../src/uuid.js';
+import { canonicalUuid } from '../../src/uuid.js';
 import { silentLogger } from '../helpers/logging.js';
 import { startStubServer } from '../helpers/stub-server.js';
 
@@ -116,27 +116,27 @@ describe('Instant parsing and formatting (Jackson InstantDeserializer, ISO_INSTA
   });
 });
 
-// Expected values and messages are java.util.UUID.fromString's (checked on 2,997 inputs).
-describe('UUID.fromString', () => {
-  it.each([
-    ['3FA85F64-5717-4562-B3FC-2C963F66AFA6', '3fa85f64-5717-4562-b3fc-2c963f66afa6'],
-    ['1-1-1-1-1', '00000001-0001-0001-0001-000000000001'],
-    ['+1-1-1-1-1', '00000001-0001-0001-0001-000000000001'],
-    ['7fffffffffffffff-1-1-1-1', 'ffffffff-0001-0001-0001-000000000001'],
-  ])('accepts %s as %s', (input, expected) => {
-    expect(parseJavaUuid(input)).toEqual({ uuid: expected });
+// Canonical form only (MS05 review). The rejected non-canonical forms are ones Java's
+// UUID.fromString accepts ("1-1-1-1-1", "+1-1-1-1-1", "7fffffffffffffff-1-1-1-1").
+describe('canonicalUuid', () => {
+  it('accepts the canonical form, in lower case', () => {
+    expect(canonicalUuid('3FA85F64-5717-4562-B3FC-2C963F66AFA6')).toBe('3fa85f64-5717-4562-b3fc-2c963f66afa6');
+    expect(canonicalUuid('3fa85f64-5717-4562-b3fc-2c963f66afa6')).toBe('3fa85f64-5717-4562-b3fc-2c963f66afa6');
   });
 
   it.each([
-    ['', 'Invalid UUID string: '],
-    ['1-1-1-1-1-1', 'Invalid UUID string: 1-1-1-1-1-1'],
-    ['1-1-1-1-', 'For input string: "" under radix 16'],
-    ['g-1-1-1-1', 'Error at index 0 in: "g"'],
-    ['+-1-1-1-1', 'Error at index 1 in: "+"'],
-    ['ffffffffffffffff-1-1-1-1', 'Error at index 15 in: "ffffffffffffffff"'],
-    ['0123456789012345678901234567890123456', 'UUID string too large'],
-  ])('rejects %s with "%s"', (input, error) => {
-    expect(parseJavaUuid(input)).toEqual({ error });
+    '',
+    '1-1-1-1-1',
+    '+1-1-1-1-1',
+    '7fffffffffffffff-1-1-1-1',
+    '3fa85f64-5717-4562-b3fc-2c963f66afa',
+    '3fa85f64-5717-4562-b3fc-2c963f66afa6a',
+    '3fa85f6457174562b3fc2c963f66afa6',
+    '{3fa85f64-5717-4562-b3fc-2c963f66afa6}',
+    ' 3fa85f64-5717-4562-b3fc-2c963f66afa6',
+    'g fa85f64-5717-4562-b3fc-2c963f66afa6',
+  ])('rejects %j', (input) => {
+    expect(canonicalUuid(input)).toBeUndefined();
   });
 });
 

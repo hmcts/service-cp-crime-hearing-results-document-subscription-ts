@@ -5,7 +5,7 @@ import type { AuditConfig } from '../../config.js';
 import { CORRELATION_ID_HEADER } from '../../context.js';
 import { AuditFailure } from '../../errors.js';
 import { namedLogger, sanitize, type Logger } from '../../logger.js';
-import { javaUuid } from '../../uuid.js';
+import { canonicalUuid } from '../../uuid.js';
 import { header, pathOf } from '../request.js';
 import { contextOf } from './tracing.js';
 
@@ -32,8 +32,8 @@ export function registerAudit(app: FastifyInstance, audit: AuditSender, config: 
     if (detail === undefined) return block('No @AuditDetail annotation on handler');
     const correlationHeader = contextOf(request)[CORRELATION_ID_HEADER];
     if (!correlationHeader?.trim()) return block('Failed to find correlationId in header or MDC');
-    // The library logs and sends UUID.fromString(header).toString().
-    const correlationId = javaUuid(correlationHeader);
+    // The library logs and sends UUID.fromString(header).toString(); here the canonical form only.
+    const correlationId = canonicalUuid(correlationHeader);
     if (correlationId === undefined) {
       const reason = `${CORRELATION_ID_HEADER} is not a valid UUID`;
       return block(reason, reason);
@@ -59,7 +59,7 @@ export function registerAudit(app: FastifyInstance, audit: AuditSender, config: 
 
   // Sends the RESPONSE message; false (logged) if it could not be sent.
   async function sendResponse(request: FastifyRequest, detail: AuditDetail, status: number): Promise<boolean> {
-    const correlationId = javaUuid(contextOf(request)[CORRELATION_ID_HEADER]!);
+    const correlationId = canonicalUuid(contextOf(request)[CORRELATION_ID_HEADER]!);
     try {
       logger.info(`Sending audit RESPONSE payload for correlationId:${correlationId}`);
       await audit.send(auditMessage(request, detail, 'RESPONSE', status));
@@ -96,8 +96,7 @@ function auditMessage(
   return buildAuditMessage(
     detail,
     {
-      // The library's UUID.fromString(...).toString().
-      correlationId: javaUuid(contextOf(request)[CORRELATION_ID_HEADER]!)!,
+      correlationId: canonicalUuid(contextOf(request)[CORRELATION_ID_HEADER]!)!,
       userId: userId?.trim() ? userId : undefined,
       clientId: contextOf(request).clientId,
       pathParams: stringFields(request.params),

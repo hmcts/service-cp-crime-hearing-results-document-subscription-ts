@@ -3,7 +3,7 @@ import type { Counter } from 'prom-client';
 import { Agent, request } from 'undici';
 import type { AuthConfig } from '../config.js';
 import type { Logger } from '../logger.js';
-import { javaUuid } from '../uuid.js';
+import { canonicalUuid } from '../uuid.js';
 
 // EntraTokenValidator: validates a Microsoft Entra app-only (client credentials) access token.
 //
@@ -146,8 +146,8 @@ function toClientId(claims: JWTPayload): string {
   if (azp === undefined || azp === null || (typeof azp === 'string' && azp.trim() === '')) {
     throw new TokenValidationError('MISSING_CLIENT_ID');
   }
-  // UUID.fromString(azp), so the client id is canonical and lower case.
-  const clientId = typeof azp === 'string' ? javaUuid(azp) : undefined;
+  // Canonical and lower case (Java: UUID.fromString(azp), which also takes non-canonical forms).
+  const clientId = typeof azp === 'string' ? canonicalUuid(azp) : undefined;
   if (clientId === undefined) throw new TokenValidationError('MALFORMED_CLIENT_ID');
   return clientId;
 }

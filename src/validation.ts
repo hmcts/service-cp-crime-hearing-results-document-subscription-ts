@@ -1,5 +1,6 @@
 import { isValidEmail } from './email.js';
 import { badRequest } from './errors.js';
+import { canonicalUuid } from './uuid.js';
 import { instantFromJson, InstantParseError } from './time.js';
 import { optional } from './optional.js';
 
@@ -35,7 +36,6 @@ export interface EventPayload {
   payload?: Record<string, unknown>;
 }
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HTTPS_URL = /^https:\/\/.*$/;
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -205,10 +205,9 @@ function optionalString(value: unknown, field: string): string | undefined {
 function optionalUuid(value: unknown, field: string): string | undefined {
   const text = optionalString(value, field);
   if (text === undefined) return undefined;
-  if (!UUID_PATTERN.test(text)) {
-    throw notReadable(`${field} must be a UUID`);
-  }
-  return text.toLowerCase();
+  const uuid = canonicalUuid(text);
+  if (uuid === undefined) throw notReadable(`${field} must be a UUID`);
+  return uuid;
 }
 
 // Jackson's InstantDeserializer: ISO-8601 strings, epoch seconds as numbers or numeric strings, and

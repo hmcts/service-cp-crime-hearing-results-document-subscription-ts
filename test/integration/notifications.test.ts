@@ -193,23 +193,29 @@ describe('POST /notifications', () => {
     expect(res.json<{ message: string }>().message).toBe('timestamp must not be null');
   });
 
-  // Spring converts an empty optional header to null; the queue stage then fails on
-  // UUID.fromString(""), so Java answers 400 for a known event type and 202 for an unknown one.
-  it('accepts an empty X-Correlation-Id but cannot queue with it', async () => {
-    const known = await postNotification(event, { 'x-correlation-id': '' });
-    expect(known.statusCode).toBe(400);
-    expect(known.json()).toEqual({ error: 'invalid_request', message: 'Invalid UUID string: ' });
-    expect(t.queue.messages).toEqual([]);
-
-    const unknown = await postNotification({ ...event, eventType: 'NOT_A_TYPE' }, { 'x-correlation-id': '' });
-    expect(unknown.statusCode).toBe(202);
+  // An empty header is absent and a correlation id is generated (MS05 review). Java keeps the empty
+  // value and its queue stage fails on UUID.fromString(""): 400 for a known event type, 202 for an
+  // unknown one.
+  it('treats an empty X-Correlation-Id as absent and queues with a generated one', async () => {
+    const res = await postNotification(event, { 'x-correlation-id': '' });
+    expect(res.statusCode).toBe(202);
+    const generated = res.headers['x-correlation-id'];
+    expect(generated).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(t.queue.messages[0]!.correlationId).toBe(generated);
   });
 
-  it('accepts a correlation id UUID.fromString accepts and queues its canonical form', async () => {
+  // Java's UUID.fromString reads "1-1-1-1-1" as 00000001-0001-0001-0001-000000000001 (MS05 review).
+  it('refuses a correlation id that is not a canonical UUID', async () => {
     const res = await postNotification(event, { 'x-correlation-id': '1-1-1-1-1' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'invalid_request', message: 'X-Correlation-Id must be a UUID' });
+    expect(t.queue.messages).toEqual([]);
+  });
+
+  it('queues an upper-case correlation id in lower case', async () => {
+    const res = await postNotification(event, { 'x-correlation-id': '3FA85F64-5717-4562-B3FC-2C963F66AFA6' });
     expect(res.statusCode).toBe(202);
-    expect(res.headers['x-correlation-id']).toBe('1-1-1-1-1');
-    expect(t.queue.messages[0]!.correlationId).toBe('00000001-0001-0001-0001-000000000001');
+    expect(t.queue.messages[0]!.correlationId).toBe('3fa85f64-5717-4562-b3fc-2c963f66afa6');
   });
 
   it('validates nested fields', async () => {

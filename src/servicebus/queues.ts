@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { currentCorrelationId } from '../context.js';
 import { illegalArgument } from '../errors.js';
-import { parseJavaUuid } from '../uuid.js';
+import { canonicalUuid } from '../uuid.js';
 
 // Queue names and the message envelope shared with the Java service (ServiceBusProperties,
 // ServiceBusWrappedMessage, ServiceBusRetryService).
@@ -23,12 +23,13 @@ export interface QueueSender {
   queueMessage(queueName: string, targetUrl: string | null, message: string, failureCount: number): Promise<void>;
 }
 
-// The message's correlation id: UUID.fromString(MDC correlationId).toString() in Java, so canonical
-// and lower case from here on. An empty X-Correlation-Id fails here, as in Java, with a 400.
+// The message's correlation id, canonical and lower case. The routes have already refused one that
+// is not a UUID, and the tracing hook generates one for an empty header; Java fails an empty header
+// here (UUID.fromString(""), a 400 "Invalid UUID string: ").
 export function queueCorrelationId(): string {
-  const parsed = parseJavaUuid(currentCorrelationId() ?? randomUUID());
-  if ('error' in parsed) throw illegalArgument(parsed.error);
-  return parsed.uuid;
+  const uuid = canonicalUuid(currentCorrelationId() ?? randomUUID());
+  if (uuid === undefined) throw illegalArgument('X-Correlation-Id must be a UUID');
+  return uuid;
 }
 
 // The delay before attempt n+1; past the end of the list, the last delay repeats.

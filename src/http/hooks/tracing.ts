@@ -13,7 +13,9 @@ export function registerTracing(app: FastifyInstance, logger: Logger): void {
     const path = pathOf(request.url);
     if (path !== '/' && !path.startsWith('/actuator')) {
       let correlationId = header(request.headers['x-correlation-id']);
-      if (correlationId === undefined) {
+      // An empty header counts as absent (MS05 review). Java keeps it, then the audit library refuses
+      // it with 403 and the queue fails it with 400 "Invalid UUID string: ".
+      if (correlationId === undefined || correlationId.trim() === '') {
         correlationId = randomUUID();
         logger.info(`No 'X-Correlation-Id' header found. Generated correlationId:${correlationId}`);
       }

@@ -5,7 +5,7 @@ import rhea, { type Connection, type ConnectionOptions, type EventContext, type 
 import type { AuditConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import { instantString } from '../time.js';
-import { javaUuid } from '../uuid.js';
+import { canonicalUuid } from '../uuid.js';
 import { property } from '../errors.js';
 
 // Port of the HMCTS cp-audit-springboot-annotations library (AuditFilter, AuditPayloadGenerationService,
@@ -70,7 +70,7 @@ export function buildAuditMessage(
   const timestamp = instantString(now);
   const pathParams: Record<string, string> = {};
   for (const name of detail.pathParams ?? []) {
-    const value = info.pathParams[name] === undefined ? undefined : javaUuid(info.pathParams[name]);
+    const value = info.pathParams[name] === undefined ? undefined : canonicalUuid(info.pathParams[name]);
     if (value !== undefined) pathParams[name] = value;
   }
   // Jackson puts the @JsonProperty-renamed _metadata after the other fields.
@@ -249,7 +249,7 @@ function amqpError(error: unknown): string {
 }
 
 function uuidOrNull(value: string | undefined): string | null {
-  return (value === undefined ? undefined : javaUuid(value)) ?? null;
+  return (value === undefined ? undefined : canonicalUuid(value)) ?? null;
 }
 
 // ArtemisConnectivityChecker: an hourly probe of each broker, logged.

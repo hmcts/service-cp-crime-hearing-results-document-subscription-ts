@@ -365,13 +365,14 @@ describe('GET, PUT and DELETE /client-subscriptions/{id}', () => {
     });
   });
 
-  it('accepts an id that UUID.fromString accepts', async () => {
+  // Java's UUID.fromString accepts it (a 404 there); MS05 review.
+  it('refuses an id that is not a canonical UUID', async () => {
     const res = await t.app.inject({
       url: '/client-subscriptions/1-1-1-1-1',
       headers: { authorization: tokenFor(CLIENT_A) },
     });
-    expect(res.statusCode).toBe(404);
-    expect(errorOf(res.body).error).toBe('not_found');
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body)).toEqual({ error: 'invalid_request', message: 'clientSubscriptionId must be a UUID' });
   });
 
   it('looks the subscription up once, and answers 404 before checking the event types', async () => {
@@ -508,15 +509,35 @@ describe('auditing', () => {
     expect(response.content).toMatchObject({ eventType: 'RESPONSE', responseStatus: 200 });
   });
 
-  it('audits a correlation id UUID.fromString accepts in its canonical form', async () => {
+  it('audits an upper-case correlation id in lower case', async () => {
+    const res = await t.app.inject({
+      url: '/event-types',
+      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': '3FA85F64-5717-4562-B3FC-2C963F66AFA6' },
+    });
+    expect(res.statusCode).toBe(200);
+    const [request] = t.audit.messages as { content: { correlationId: string } }[];
+    expect(request!.content.correlationId).toBe('3fa85f64-5717-4562-b3fc-2c963f66afa6');
+  });
+
+  // Java audits "1-1-1-1-1" as 00000001-0001-0001-0001-000000000001; MS05 review.
+  it('refuses a non-canonical correlation id on an audited route', async () => {
     const res = await t.app.inject({
       url: '/event-types',
       headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': '1-1-1-1-1' },
     });
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toBe('X-Correlation-Id is not a valid UUID');
+    expect(t.audit.messages).toEqual([]);
+  });
+
+  it('audits an empty correlation id as absent, with a generated one', async () => {
+    const res = await t.app.inject({
+      url: '/event-types',
+      headers: { authorization: tokenFor(CLIENT_A), 'x-correlation-id': '' },
+    });
     expect(res.statusCode).toBe(200);
-    expect(res.headers['x-correlation-id']).toBe('1-1-1-1-1');
     const [request] = t.audit.messages as { content: { correlationId: string } }[];
-    expect(request!.content.correlationId).toBe('00000001-0001-0001-0001-000000000001');
+    expect(request!.content.correlationId).toBe(res.headers['x-correlation-id']);
   });
 
   it('refuses an invalid correlation id on an audited route with 403', async () => {
