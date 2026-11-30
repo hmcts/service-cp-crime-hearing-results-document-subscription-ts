@@ -36,8 +36,12 @@ build), the generated-types check, type checking, linting, formatting, and the t
 coverage against Postgres and a TLS Artemis started by `stack/artemis.sh` (`TEST_REQUIRE=certs,artemis`).
 A second job builds the image, starts it against Postgres and Artemis (`scripts/smoke-image.sh`:
 health, the event types, a subscription created and read back, all audited) and scans it with
-Trivy (fixable high and critical). The Service Bus emulator tests run in a third job, on weekday
-nights and by hand (`workflow_dispatch`), against the whole stack with nothing skipped.
+Trivy (fixable high and critical). A third job (`service-bus-smoke`, MS05 review) runs the Service
+Bus tests on every pull request and push, against the emulator alone (`stack/servicebus.sh`): the
+raw AMQP body and envelope, retry with the failure count and delay, dead-lettering after the last try
+and on a permanent failure, and the dead-letter purge. The whole suite runs against the whole stack
+with nothing skipped in a fourth job (`service-bus`), on weekday nights and by hand
+(`workflow_dispatch`).
 
 The stack uses `docker run` (no Compose). The Service Bus emulator needs SQL Edge, an amd64 image:
 on an arm64 Mac start Colima with `--vz-rosetta`. Postgres listens on 5433 so it does not clash
