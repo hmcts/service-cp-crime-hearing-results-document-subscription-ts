@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 IMAGE=${ARTEMIS_IMAGE:-apache/activemq-artemis:latest-alpine}
 NAME=${ARTEMIS_NAME:-hrds-artemis}
 PORT=${ARTEMIS_PORT:-61616}
-docker rm -f "$NAME" >/dev/null 2>&1 || true
+docker rm -fv "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" -p "$PORT:61616" -e ANONYMOUS_LOGIN=true \
   -v "$PWD/artemis/broker.xml:/var/lib/artemis-instance/etc-override/broker.xml:ro" \
   -v "$PWD/certs/broker.p12:/var/lib/artemis-instance/etc-override/broker.p12:ro" \

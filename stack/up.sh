@@ -13,7 +13,7 @@ docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/
 run() {
   local name=$1
   shift
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -fv "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --network "$NET" "$@" >/dev/null
   echo "started $name"
 }
