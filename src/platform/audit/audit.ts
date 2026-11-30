@@ -284,15 +284,13 @@ export function checkBrokerConnectivity(
   });
 }
 
-// The library connects with sslEnabled=true&verifyHost=false: TLS with the certificate chain checked
-// (against the default trust store, or NODE_EXTRA_CA_CERTS here) but not the host name.
+// TLS with the certificate chain checked (against the default trust store, or NODE_EXTRA_CA_CERTS)
+// and the broker's host name verified against its certificate (Node's default checkServerIdentity).
 //
-// SECURITY: checkServerIdentity is overridden so that the host name in the broker's certificate is
-// not checked, exactly as the Java audit library does. Any certificate the trust store accepts is
-// accepted for either broker host, so a party holding any certificate from that CA could stand in for
-// the broker and read the audit stream. This is kept for parity (the brokers' certificates may not
-// name the hosts the services connect to); turning host verification on should be done in both
-// services together, after checking the brokers' certificates. See the README, known issues.
+// Deliberate difference from Java: the audit library connects with sslEnabled=true&verifyHost=false,
+// so it accepts any certificate the trust store accepts for either broker host. Here the certificate
+// must name the host the service connects to (ARTEMIS_HOST_PRIMARY / ARTEMIS_HOST_SECONDARY), so a
+// broker certificate that does not is refused and the audit connection does not open.
 function tlsOptions(host: string, tls: TlsOptions) {
-  return { host, port: ARTEMIS_PORT, transport: 'tls' as const, checkServerIdentity: () => undefined, ...tls };
+  return { host, port: ARTEMIS_PORT, transport: 'tls' as const, ...tls };
 }

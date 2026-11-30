@@ -1,7 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import rhea, { type EventContext } from 'rhea';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ArtemisAuditSender, checkBrokerConnectivity } from '../../src/platform/audit/audit.js';
 import { canRun } from '../helpers/integration.js';
 import { capturingLogger } from '../helpers/logging.js';
@@ -135,5 +138,104 @@ describe('checkBrokerConnectivity', () => {
       serverSide?.destroy();
       await new Promise((resolve) => silent.close(resolve));
     }
+  });
+});
+
+// The broker's certificate must name the host the service connects to. Java's audit library connects
+// with verifyHost=false and would accept all three of these; the port refuses the two that do not match.
+describe.skipIf(!canRun('certs', HAVE_CERTS))('ArtemisAuditSender verifies the broker host name', () => {
+  const cleanup: (() => Promise<void> | void)[] = [];
+  let dir: string;
+  let otherHost: { key: Buffer; cert: Buffer };
+  const ca = () => readFileSync(new URL('ca.pem', CERTS));
+  const stackBroker = () => ({
+    key: readFileSync(new URL('broker.key', CERTS)),
+    cert: readFileSync(new URL('broker.pem', CERTS)),
+  });
+
+  // A certificate from the same trusted CA as the stack's broker certificate, but for another host.
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'hrds-cert-'));
+    const file = (name: string) => join(dir, name);
+    const openssl = (...args: string[]) => execFileSync('openssl', args, { stdio: 'pipe' });
+    openssl(
+      'req',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-subj',
+      '/CN=other-host',
+      '-keyout',
+      file('k'),
+      '-out',
+      file('csr'),
+    );
+    writeFileSync(file('san'), 'subjectAltName=DNS:other-host\n');
+    openssl(
+      'x509',
+      '-req',
+      '-in',
+      file('csr'),
+      '-CA',
+      new URL('ca.pem', CERTS).pathname,
+      '-CAkey',
+      new URL('ca.key', CERTS).pathname,
+      '-CAcreateserial',
+      '-CAserial',
+      file('srl'),
+      '-days',
+      '1',
+      '-extfile',
+      file('san'),
+      '-out',
+      file('crt'),
+    );
+    otherHost = { key: readFileSync(file('k')), cert: readFileSync(file('crt')) };
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(async () => {
+    for (const fn of cleanup.splice(0).reverse()) await fn();
+  });
+
+  async function broker(certificate: { key: Buffer; cert: Buffer }) {
+    const server = rhea.create_container();
+    const received: unknown[] = [];
+    server.on('message', (context: EventContext) => received.push(context.message?.body));
+    const listener = server.listen({ port: 0, transport: 'tls', ...certificate });
+    await new Promise((resolve) => listener.once('listening', resolve));
+    cleanup.push(() => void listener.close());
+    return { port: (listener.address() as AddressInfo).port, received };
+  }
+
+  function sender(host: string, port: number) {
+    const { logger, lines } = capturingLogger();
+    const audit = new ArtemisAuditSender({ hosts: [host] } as never, logger, { ca: ca(), port });
+    cleanup.push(() => audit.close());
+    return { audit, messages: () => lines().map((line) => String(line.reason)) };
+  }
+
+  it('connects and sends when the certificate names the host', { timeout: 10_000 }, async () => {
+    const { port, received } = await broker(stackBroker());
+    expect(await checkBrokerConnectivity('localhost', { ca: ca(), port })).toBe(true);
+    const { audit } = sender('localhost', port);
+    await audit.send({ n: 1 });
+    expect(received).toEqual(['{"n":1}']);
+  });
+
+  it('refuses a trusted certificate issued for another host', { timeout: 10_000 }, async () => {
+    const { port, received } = await broker(otherHost);
+    expect(await checkBrokerConnectivity('localhost', { ca: ca(), port })).toBe(false);
+    const { audit, messages } = sender('localhost', port);
+    await expect(audit.send({ n: 1 })).rejects.toThrow('Audit broker not connected');
+    expect(received).toEqual([]);
+    expect(messages().some((m) => m.includes("Host: localhost. is not in the cert's altnames"))).toBe(true);
+  });
+
+  it('refuses the certificate when connecting by an address it does not name', { timeout: 10_000 }, async () => {
+    const { port } = await broker(stackBroker());
+    expect(await checkBrokerConnectivity('127.0.0.1', { ca: ca(), port })).toBe(false);
+    const { audit, messages } = sender('127.0.0.1', port);
+    await expect(audit.send({ n: 1 })).rejects.toThrow('Audit broker not connected');
+    expect(messages().some((m) => m.includes("IP: 127.0.0.1 is not in the cert's list"))).toBe(true);
   });
 });
