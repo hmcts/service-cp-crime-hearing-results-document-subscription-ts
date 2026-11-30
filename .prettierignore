@@ -1,6 +1,7 @@
 dist
 coverage
 bench-results
+parity-results
 package-lock.json
 openapi
 db/migration
