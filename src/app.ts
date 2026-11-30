@@ -28,6 +28,12 @@ declare module 'fastify' {
     // Null until the tracing hook, the first to read or write it, sets it (see contextOf()).
     context: RequestContext | null;
     auditMetadataId?: string;
+    // Set by the audit hook when AUDIT_BLOCK_ON_FAILURE is true: sends the RESPONSE message for the
+    // given status, and throws AuditFailure if it cannot. A write calls it inside its transaction,
+    // before the commit (see beforeCommit in src/routes/subscriptions.ts).
+    auditBeforeCommit?: (status: number) => Promise<void>;
+    // The status whose RESPONSE message auditBeforeCommit sent.
+    auditResponseStatus?: number;
   }
 }
 

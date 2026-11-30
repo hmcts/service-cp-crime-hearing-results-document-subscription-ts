@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { buildAuditMessage, type AuditDetail, type AuditSender } from '../../audit/audit.js';
 import type { AuditConfig } from '../../config.js';
 import { CORRELATION_ID_HEADER } from '../../context.js';
+import { AuditFailure } from '../../errors.js';
 import { namedLogger, sanitize, type Logger } from '../../logger.js';
 import { javaUuid } from '../../uuid.js';
 import { header, pathOf } from '../request.js';
@@ -10,6 +11,11 @@ import { contextOf } from './tracing.js';
 
 // AuditFilter: a REQUEST message before the handler runs and a RESPONSE message before the
 // response is written.
+//
+// With AUDIT_BLOCK_ON_FAILURE=true a write sends its RESPONSE message before its transaction commits
+// (request.auditBeforeCommit), so a failed message rolls the write back and the 403 never answers a
+// committed write. Deliberate difference from Java, whose library sends the RESPONSE message after
+// the handler has committed and then replaces the response with 403 (MS05 review, finding F01).
 export function registerAudit(app: FastifyInstance, audit: AuditSender, config: AuditConfig, logger: Logger): void {
   const auditLog = namedLogger(logger, 'AuditFilter');
 
@@ -36,24 +42,40 @@ export function registerAudit(app: FastifyInstance, audit: AuditSender, config: 
       auditLog.error({ err }, `Audit failed for ${correlationId} ${sanitize(pathOf(request.url))}`);
       request.auditMetadataId = undefined;
       if (config.blockOnFailure) return reply.status(403).type('text/plain').send('Audit failure');
+      return;
+    }
+    if (config.blockOnFailure) {
+      request.auditBeforeCommit = async (status) => {
+        if (!(await sendResponse(request, detail, status))) throw new AuditFailure();
+        request.auditResponseStatus = status;
+      };
     }
   });
+
+  // Sends the RESPONSE message; false (logged) if it could not be sent.
+  async function sendResponse(request: FastifyRequest, detail: AuditDetail, status: number): Promise<boolean> {
+    const correlationId = javaUuid(contextOf(request)[CORRELATION_ID_HEADER]!);
+    try {
+      logger.info(`Sending audit RESPONSE payload for correlationId:${correlationId}`);
+      await audit.send(auditMessage(request, detail, 'RESPONSE', status));
+      return true;
+    } catch (err) {
+      auditLog.error({ err }, `Audit failed for ${correlationId}`);
+      return false;
+    }
+  }
 
   app.addHook('onSend', async (request, reply, payload) => {
     const detail = request.routeOptions.config.audit;
     if (!request.auditMetadataId || detail === undefined || detail === 'exclude') return payload;
-    try {
-      logger.info(
-        `Sending audit RESPONSE payload for correlationId:${javaUuid(contextOf(request)[CORRELATION_ID_HEADER]!)}`,
-      );
-      await audit.send(auditMessage(request, detail, 'RESPONSE', reply.statusCode));
-    } catch (err) {
-      auditLog.error({ err }, `Audit failed for ${javaUuid(contextOf(request)[CORRELATION_ID_HEADER]!)}`);
-      // The Java library re-runs the whole request at this point (see README, known issues).
-      if (config.blockOnFailure) {
-        reply.status(403).type('text/plain');
-        return 'Audit failure';
-      }
+    // Sent before the commit. If the response is not the one announced (the commit or a later step
+    // failed, so nothing was written), the RESPONSE message below records the actual status.
+    if (request.auditResponseStatus === reply.statusCode) return payload;
+    // Nothing was committed by the time this can refuse a response: a write that commits has sent its
+    // RESPONSE message before the commit.
+    if (!(await sendResponse(request, detail, reply.statusCode)) && config.blockOnFailure) {
+      reply.status(403).type('text/plain');
+      return 'Audit failure';
     }
     return payload;
   });

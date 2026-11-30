@@ -122,8 +122,17 @@ Deliberate differences:
   read. Against `hrds-java:original`, with a broker that refused the RESPONSE message, a create,
   update or rotate was committed and then answered 400 `Required request body is missing: ...`
   (the create's secret is lost), and a delete was committed and answered 404. The port does not
-  re-run the handler and returns the committed response. With `AUDIT_BLOCK_ON_FAILURE=true` both
-  answer 403 (see known issues).
+  re-run the handler and returns the committed response.
+- With `AUDIT_BLOCK_ON_FAILURE=true` (MS05 review, finding F01), a write (create, update, rotate,
+  delete) sends its RESPONSE audit message inside its transaction, just before the commit, with the
+  status it is about to return. If the message fails, the write is rolled back (a create stores no
+  secret, a rotate keeps the old secret) and the client gets 403 `text/plain` `Audit failure`, so a
+  403 never answers a committed write and a retry behaves as a first attempt. Java commits first and
+  then replaces the response with 403: a create's key id and secret are lost and its retry is a 409,
+  an update, rotate or delete is applied but answered 403. If the write fails after its RESPONSE
+  message was sent (the secret cannot be stored, the commit fails), a second RESPONSE message
+  records the status actually returned. A read is refused with 403 as before. The setting defaults
+  to false in both services, and with false nothing changes.
 - Java's `CallbackClient` logs the signature and the full notification payload, which contains
   case data (defendant id, case URNs, prison email address), at INFO. The port logs only the callback URL.
 - Callback URLs are sent as stored. Java passes them to `RestTemplate` as URI templates, so an
@@ -174,19 +183,6 @@ the lines of TypeScript that exist only for parity (610 in all).
 ## Known issues in both services
 
 Kept so that behaviour stays identical; each should be fixed in both.
-
-- **For the service to decide: a committed write answered 403.** With `AUDIT_BLOCK_ON_FAILURE=true`,
-  a RESPONSE audit message that fails after the handler has committed replaces the response with
-  403 `text/plain` `Audit failure`. The setting defaults to false in both services
-  (`application.yaml`: `${AUDIT_BLOCK_ON_FAILURE:false}`); the deployed value is set outside the
-  Java repository and should be confirmed for each environment. For a create, the subscription
-  and its HMAC secret are stored, but the 201 that is the only response carrying the key id and
-  secret is discarded; a retry gets 409, and without the key id the client cannot rotate. An
-  update, rotate or delete is applied in the same way and answered 403 (a rotated secret is lost
-  too). The Java service answered all four the same way on this stack, with a broker that refused
-  the RESPONSE message; `subscriptions.test.ts` has a test for each write. Options include
-  returning the committed response, or sending the RESPONSE message before the transaction
-  commits.
 
 - Error responses include internal details (Java method signatures and class names in some
   messages; the port reproduces the text).

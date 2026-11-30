@@ -40,6 +40,15 @@ export const illegalArgument = (message: string) =>
 // Bean Validation, an unreadable body or a path parameter that does not convert.
 export const badRequest = (message: string) => new HttpError(400, message);
 
+// A blocking audit message failed before a write committed (AUDIT_BLOCK_ON_FAILURE=true): the write
+// is rolled back and the client gets the audit library's 403 text/plain "Audit failure".
+export class AuditFailure extends Error {
+  constructor(options?: ErrorOptions) {
+    super('Audit failure', options);
+    this.name = 'AuditFailure';
+  }
+}
+
 // A named property of a thrown value or SDK error object, which may be anything; undefined when the
 // value is not an object or has no such property.
 export function property(value: unknown, name: string): unknown {

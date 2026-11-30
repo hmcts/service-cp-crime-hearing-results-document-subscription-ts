@@ -1,7 +1,7 @@
 import { STATUS_CODES } from 'node:http';
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { HttpStatusError } from '../clients/http.js';
-import { HttpError, property, type ErrorCode } from '../errors.js';
+import { AuditFailure, HttpError, property, type ErrorCode } from '../errors.js';
 import { namedLogger, sanitize, type Logger } from '../logger.js';
 import { header, pathOf } from './request.js';
 
@@ -11,6 +11,8 @@ export function registerErrorHandlers(app: FastifyInstance, logger: Logger): voi
   const errorLog = namedLogger(logger, 'GlobalExceptionHandler');
 
   app.setErrorHandler<FastifyError | Error>((error, request, reply) => {
+    // Already logged by the audit hook; the write it guarded was rolled back.
+    if (error instanceof AuditFailure) return reply.status(403).type('text/plain').send(error.message);
     const { status, code, message, log } = mapError(error, header(request.headers['content-type']));
     // Java logs the message only; the stack is kept for the unexpected 500s and the 415 it also traces.
     // The message can carry request text (an invalid path id or X-Correlation-Id), so CR and LF are
