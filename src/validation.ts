@@ -4,9 +4,11 @@ import { instantFromJson, InstantParseError } from './time.js';
 import { optional } from './optional.js';
 
 // Request body checks equivalent to the Java service's Jackson binding plus Bean Validation on the
-// generated OpenAPI models, with GlobalExceptionHandler's messages. Two kinds of failure, as in
-// Spring: a body that cannot be bound at all (wrong JSON type, malformed UUID or date) is a
-// "JSON parse error"; a bound body that breaks a constraint lists every field error, joined by "; ".
+// generated OpenAPI models. Two kinds of failure, as in Spring: a body that cannot be bound at all
+// (wrong JSON type, malformed UUID or date) is an "Invalid request body" naming the field; a bound
+// body that breaks a constraint lists every field error, joined by "; ", with Bean Validation's
+// messages. Java's binding messages name Java types and model classes ("JSON parse error: Cannot
+// deserialize value of type `java.util.UUID` ..."); these name the JSON field (MS05 review).
 
 export interface ClientSubscriptionRequest {
   notificationEndpoint: { callbackUrl: string };
@@ -64,11 +66,11 @@ class FieldErrors {
 }
 
 export function parseClientSubscriptionRequest(body: unknown): ClientSubscriptionRequest {
-  const json = object(body, 'ClientSubscriptionRequest');
+  const json = object(body, 'request body');
   const errors = new FieldErrors();
 
-  const endpoint = optionalObject(json.notificationEndpoint, 'NotificationEndpoint');
-  const callbackUrl = endpoint ? optionalString(endpoint.callbackUrl, 'callbackUrl') : undefined;
+  const endpoint = optionalObject(json.notificationEndpoint, 'notificationEndpoint');
+  const callbackUrl = endpoint ? optionalString(endpoint.callbackUrl, 'notificationEndpoint.callbackUrl') : undefined;
   if (!endpoint) {
     errors.add('notificationEndpoint', 'notificationEndpoint is required');
   } else if (callbackUrl === undefined || !HTTPS_URL.test(callbackUrl)) {
@@ -91,7 +93,7 @@ export function parseClientSubscriptionRequest(body: unknown): ClientSubscriptio
 }
 
 export function parseRotateSecretRequest(body: unknown): RotateSecretRequest {
-  const json = object(body, 'RotateSecretRequest');
+  const json = object(body, 'request body');
   const errors = new FieldErrors();
   const keyId = optionalString(json.keyId, 'keyId');
   if (keyId === undefined) errors.add('keyId', NOT_NULL);
@@ -100,7 +102,7 @@ export function parseRotateSecretRequest(body: unknown): RotateSecretRequest {
 }
 
 export function parseEventPayload(body: unknown): EventPayload {
-  const json = object(body, 'EventPayload');
+  const json = object(body, 'request body');
   const errors = new FieldErrors();
   // Every required field is a string. A missing one is recorded, and errors.throwIfAny() below throws
   // before the empty placeholder could be used.
@@ -116,33 +118,38 @@ export function parseEventPayload(body: unknown): EventPayload {
   const timestamp = required('timestamp', optionalInstant(json.timestamp, numberSource(json, 'timestamp')));
   const payload = optionalObject(json.payload, 'payload');
 
-  const defendantJson = optionalObject(json.defendant, 'EventPayloadDefendant');
+  const defendantJson = optionalObject(json.defendant, 'defendant');
   let defendant: EventPayload['defendant'] | undefined;
   if (!defendantJson) {
     errors.add('defendant', NOT_NULL);
   } else {
-    const custodyJson = optionalObject(defendantJson.custodyEstablishmentDetails, 'custodyEstablishmentDetails');
-    const emailAddress = custodyJson ? optionalString(custodyJson.emailAddress, 'emailAddress') : undefined;
+    const custodyJson = optionalObject(
+      defendantJson.custodyEstablishmentDetails,
+      'defendant.custodyEstablishmentDetails',
+    );
+    const emailAddress = custodyJson
+      ? optionalString(custodyJson.emailAddress, 'defendant.custodyEstablishmentDetails.emailAddress')
+      : undefined;
     if (emailAddress !== undefined && !isValidEmail(emailAddress)) {
       errors.add('defendant.custodyEstablishmentDetails.emailAddress', 'must be a well-formed email address');
     }
-    const dateOfBirth = optionalString(defendantJson.dateOfBirth, 'dateOfBirth');
+    const dateOfBirth = optionalString(defendantJson.dateOfBirth, 'defendant.dateOfBirth');
     if (dateOfBirth !== undefined && !isLocalDate(dateOfBirth)) {
-      throw notReadable(`Cannot deserialize value of type \`java.time.LocalDate\` from String "${dateOfBirth}"`);
+      throw notReadable('defendant.dateOfBirth must be a date (yyyy-MM-dd)');
     }
     // Jackson leaves an absent list at the model's default, an empty list.
-    const cases = (optionalArray(defendantJson.cases, 'cases') ?? []).map((value, i) => {
-      const caseJson = object(value, 'EventPayloadDefendantCasesInner');
-      const urn = optionalString(caseJson.urn, 'urn');
+    const cases = (optionalArray(defendantJson.cases, 'defendant.cases') ?? []).map((value, i) => {
+      const caseJson = object(value, `defendant.cases[${i}]`);
+      const urn = optionalString(caseJson.urn, `defendant.cases[${i}].urn`);
       if (urn === undefined) errors.add(`defendant.cases[${i}].urn`, NOT_NULL);
       return { urn: urn! };
     });
     defendant = {
       masterDefendantId: required(
         'defendant.masterDefendantId',
-        optionalUuid(defendantJson.masterDefendantId, 'masterDefendantId'),
+        optionalUuid(defendantJson.masterDefendantId, 'defendant.masterDefendantId'),
       ),
-      name: required('defendant.name', optionalString(defendantJson.name, 'name')),
+      name: required('defendant.name', optionalString(defendantJson.name, 'defendant.name')),
       ...optional('dateOfBirth', dateOfBirth),
       ...optional('custodyEstablishmentDetails', custodyJson && (emailAddress === undefined ? {} : { emailAddress })),
       cases,
@@ -162,14 +169,12 @@ export function parseEventPayload(body: unknown): EventPayload {
 }
 
 function notReadable(detail: string) {
-  return badRequest(`JSON parse error: ${detail}`);
+  return badRequest(`Invalid request body: ${detail}`);
 }
 
-function object(value: unknown, type: string): Json {
+function object(value: unknown, field: string): Json {
   if (value === undefined || value === null) throw badRequest('Required request body is missing');
-  if (!isJsonObject(value)) {
-    throw notReadable(`Cannot construct instance of \`${type}\` from a non-object value`);
-  }
+  if (!isJsonObject(value)) throw notReadable(`${field} must be an object`);
   return value;
 }
 
@@ -177,14 +182,14 @@ function isJsonObject(value: unknown): value is Json {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function optionalObject(value: unknown, type: string): Json | undefined {
+function optionalObject(value: unknown, field: string): Json | undefined {
   if (value === undefined || value === null) return undefined;
-  return object(value, type);
+  return object(value, field);
 }
 
 function optionalArray(value: unknown, field: string): unknown[] | undefined {
   if (value === undefined || value === null) return undefined;
-  if (!Array.isArray(value)) throw notReadable(`Cannot deserialize value of type \`java.util.List\` for "${field}"`);
+  if (!Array.isArray(value)) throw notReadable(`${field} must be a list`);
   const list: unknown[] = value;
   return list;
 }
@@ -194,14 +199,14 @@ function optionalString(value: unknown, field: string): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  throw notReadable(`Cannot deserialize value of type \`java.lang.String\` from Object value for "${field}"`);
+  throw notReadable(`${field} must be a string`);
 }
 
 function optionalUuid(value: unknown, field: string): string | undefined {
   const text = optionalString(value, field);
   if (text === undefined) return undefined;
   if (!UUID_PATTERN.test(text)) {
-    throw notReadable(`Cannot deserialize value of type \`java.util.UUID\` from String "${text}"`);
+    throw notReadable(`${field} must be a UUID`);
   }
   return text.toLowerCase();
 }
@@ -212,7 +217,8 @@ function optionalInstant(value: unknown, source: string | undefined): string | u
   try {
     return instantFromJson(value, source);
   } catch (err) {
-    if (err instanceof InstantParseError) throw notReadable(err.message);
+    // Jackson's message names java.time.Instant; it is logged by the error handler's caller only.
+    if (err instanceof InstantParseError) throw notReadable('timestamp must be an ISO-8601 date-time');
     throw err;
   }
 }

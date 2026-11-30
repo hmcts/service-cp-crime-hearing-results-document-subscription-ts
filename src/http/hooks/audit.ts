@@ -23,16 +23,21 @@ export function registerAudit(app: FastifyInstance, audit: AuditSender, config: 
     if (request.is404 || !hasSupportedBody(request.method, request.headers['content-type'])) return;
     const detail = request.routeOptions.config.audit;
     if (detail === 'exclude') return;
-    const block = (reason: string) => {
+    // The reason is logged; the client gets it only when it is about the request (Java returns the
+    // library's internal reasons too, such as "No @AuditDetail annotation on handler").
+    const block = (reason: string, response = 'Audit failure') => {
       auditLog.error(`Audit blocked request ${request.method} ${sanitize(pathOf(request.url))}: ${reason}`);
-      return reply.status(403).type('text/plain').send(reason);
+      return reply.status(403).type('text/plain').send(response);
     };
     if (detail === undefined) return block('No @AuditDetail annotation on handler');
     const correlationHeader = contextOf(request)[CORRELATION_ID_HEADER];
     if (!correlationHeader?.trim()) return block('Failed to find correlationId in header or MDC');
     // The library logs and sends UUID.fromString(header).toString().
     const correlationId = javaUuid(correlationHeader);
-    if (correlationId === undefined) return block(`${CORRELATION_ID_HEADER} is not a valid UUID`);
+    if (correlationId === undefined) {
+      const reason = `${CORRELATION_ID_HEADER} is not a valid UUID`;
+      return block(reason, reason);
+    }
 
     request.auditMetadataId = randomUUID();
     try {

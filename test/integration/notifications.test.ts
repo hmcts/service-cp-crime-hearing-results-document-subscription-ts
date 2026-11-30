@@ -141,16 +141,22 @@ describe('POST /notifications', () => {
     ]);
   });
 
+  // Java's messages name the Java type ("JSON parse error: Cannot deserialize value of type
+  // `java.util.UUID` ..."); these name the field (MS05 review).
   it.each([
-    [{ ...event, eventId: 'abc' }, 'java.util.UUID'],
-    [{ ...event, timestamp: '2024-01-15' }, 'java.time.Instant'],
-    [{ ...event, defendant: { ...event.defendant, dateOfBirth: '1990-13-01' } }, 'java.time.LocalDate'],
-  ])('rejects a value Jackson cannot bind: %#', async (body, type) => {
+    [{ ...event, eventId: 'abc' }, 'eventId must be a UUID'],
+    [{ ...event, timestamp: '2024-01-15' }, 'timestamp must be an ISO-8601 date-time'],
+    [
+      { ...event, defendant: { ...event.defendant, dateOfBirth: '1990-13-01' } },
+      'defendant.dateOfBirth must be a date (yyyy-MM-dd)',
+    ],
+    [{ ...event, defendant: { ...event.defendant, cases: {} } }, 'defendant.cases must be a list'],
+    [{ ...event, defendant: { ...event.defendant, cases: [1] } }, 'defendant.cases[0] must be an object'],
+    [{ ...event, eventType: {} }, 'eventType must be a string'],
+  ])('rejects a value that cannot be bound: %#', async (body, message) => {
     const res = await postNotification(body);
     expect(res.statusCode).toBe(400);
-    expect(res.json<{ message: string }>().message).toContain(
-      `JSON parse error: Cannot deserialize value of type \`${type}\``,
-    );
+    expect(res.json()).toEqual({ error: 'invalid_request', message: `Invalid request body: ${message}` });
   });
 
   // Probed against the Java service: Jackson rejects impossible dates, which Date would roll over.
@@ -159,7 +165,9 @@ describe('POST /notifications', () => {
     async (timestamp) => {
       const res = await postNotification({ ...event, timestamp });
       expect(res.statusCode).toBe(400);
-      expect(res.json<{ message: string }>().message).toContain('JSON parse error: ');
+      expect(res.json<{ message: string }>().message).toBe(
+        'Invalid request body: timestamp must be an ISO-8601 date-time',
+      );
       expect(t.queue.messages).toEqual([]);
     },
   );
@@ -220,7 +228,7 @@ describe('POST /notifications', () => {
     try {
       const res = await postNotification(event);
       expect(res.statusCode).toBe(500);
-      expect(res.json()).toEqual({ error: 'internal_error', message: 'service bus down' });
+      expect(res.json()).toEqual({ error: 'internal_error', message: 'An unexpected error occurred' });
     } finally {
       t.queue.failWith = undefined;
     }
@@ -511,10 +519,7 @@ describe('document download size', () => {
       const { url, clientId } = await documentFor(variant);
       const res = await limited.app.inject({ url, headers: { authorization: tokenFor(clientId) } });
       expect(res.statusCode).toBe(500);
-      expect(res.json()).toEqual({
-        error: 'internal_error',
-        message: `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (${CHUNK})`,
-      });
+      expect(res.json()).toEqual({ error: 'internal_error', message: 'An unexpected error occurred' });
       expect(t.config.material.documentMaxBytes).toBe(0);
     },
   );

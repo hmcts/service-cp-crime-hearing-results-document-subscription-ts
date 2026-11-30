@@ -149,6 +149,17 @@ Deliberate differences:
 - `MATERIAL_DOCUMENT_MAX_BYTES` (default 0, no limit, as in Java) refuses a larger document with
   500 `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (<n>)`, before anything is sent.
 - A request body over 1 MiB gets 413 (Fastify's limit; Spring has none for JSON).
+- Error responses carry no internal details (MS05 review). Java's include exception and database
+  messages, Java type and class names and Material's response body. The port answers every 5xx with
+  `An unexpected error occurred` (same status and `error` code), an upstream 4xx with `Upstream
+  request failed: <status>`, a malformed JSON body with `Malformed JSON request body`, a body field
+  that cannot be bound with `Invalid request body: <field> must be a <type>` (Java: `JSON parse
+  error: Cannot deserialize value of type \`java.util.UUID\` ...`), and a path id or
+  `X-Correlation-Id` that is not a UUID with `<name> must be a UUID` (Java: Spring's conversion
+  message naming `java.lang.String` and `java.util.UUID`, with the value). The audit hook's
+  internal reasons (`No @AuditDetail annotation on handler`, `Failed to find correlationId in header
+  or MDC`) are logged and answered `Audit failure`. Each detail is still logged, with the same log
+  line as before. `/mock-callback` answers a missing signature or key id header with 400 (Java: 500).
 - The log line of an unexpected 500 includes the stack trace; Java logs the message only.
 - If a create's transaction fails after its HMAC secret is written (a failed COMMIT, say), the
   port deletes the secret (best effort; Key Vault's delete is soft) and logs the outcome; the
@@ -184,8 +195,6 @@ the lines of TypeScript that exist only for parity (610 in all).
 
 Kept so that behaviour stays identical; each should be fixed in both.
 
-- Error responses include internal details (Java method signatures and class names in some
-  messages; the port reproduces the text).
 - An event without `custodyEstablishmentDetails` fails on every retry, 108 times in all.
 - Retries are not idempotent: each retry of an inbound event creates a new `documentId` and so new
   notifications.

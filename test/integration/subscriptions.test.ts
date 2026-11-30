@@ -157,7 +157,7 @@ describe('POST /client-subscriptions', () => {
     try {
       const res = await create();
       expect(res.statusCode).toBe(500);
-      expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'vault unavailable' });
+      expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'An unexpected error occurred' });
       expect(await database.db.selectFrom('client').selectAll().execute()).toEqual([]);
       expect(await database.db.selectFrom('client_hmac').selectAll().execute()).toEqual([]);
       expect((await create()).statusCode).toBe(201);
@@ -197,14 +197,14 @@ describe('POST /client-subscriptions', () => {
         payload: JSON.stringify(validRequest),
       });
 
-    it('deletes the secret, logs it, and answers 500 with the original error', async () => {
+    it('deletes the secret, logs it, and answers 500', async () => {
       failNextCommit();
       const setSecret = vi.spyOn(logged.secrets, 'setSecret');
       const deleteSecret = vi.spyOn(logged.secrets, 'deleteSecret');
       try {
         const res = await postCreate();
         expect(res.statusCode).toBe(500);
-        expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'could not commit' });
+        expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'An unexpected error occurred' });
         expect(await database.db.selectFrom('client').selectAll().execute()).toEqual([]);
         const keyId = setSecret.mock.calls[0]![0];
         expect(deleteSecret.mock.calls).toEqual([[keyId]]);
@@ -226,7 +226,7 @@ describe('POST /client-subscriptions', () => {
       try {
         const res = await postCreate();
         expect(res.statusCode).toBe(500);
-        expect(errorOf(res.body).message).toBe('could not commit');
+        expect(errorOf(res.body).message).toBe('An unexpected error occurred');
         const keyId = setSecret.mock.calls[0]![0];
         const failure = lines().find((line) => String(line.message).includes('could not delete its secret'));
         expect(failure).toMatchObject({
@@ -289,7 +289,7 @@ describe('POST /client-subscriptions', () => {
       payload: '{oops',
     });
     expect(malformed.statusCode).toBe(400);
-    expect(errorOf(malformed.body).message).toMatch(/^JSON parse error: /);
+    expect(errorOf(malformed.body).message).toBe('Malformed JSON request body');
 
     const missing = await t.app.inject({
       method: 'POST',
@@ -339,15 +339,14 @@ describe('GET, PUT and DELETE /client-subscriptions/{id}', () => {
     });
   });
 
-  it('rejects a malformed id with Spring’s conversion message', async () => {
+  // Java's message is Spring's conversion message, which names java.lang.String and java.util.UUID.
+  it('rejects a malformed id, naming the parameter', async () => {
     const res = await t.app.inject({
       url: '/client-subscriptions/abc',
       headers: { authorization: tokenFor(CLIENT_A) },
     });
     expect(res.statusCode).toBe(400);
-    expect(errorOf(res.body).message).toBe(
-      "Method parameter 'clientSubscriptionId': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: abc",
-    );
+    expect(errorOf(res.body)).toEqual({ error: 'invalid_request', message: 'clientSubscriptionId must be a UUID' });
   });
 
   // A row the Java service wrote: Hibernate stores microseconds, and Java returns them.
@@ -537,7 +536,8 @@ describe('auditing', () => {
       headers: { authorization: tokenFor(CLIENT_A) },
     });
     expect(res.statusCode).toBe(403);
-    expect(res.body).toBe('No @AuditDetail annotation on handler');
+    // The reason is logged; Java returns it ("No @AuditDetail annotation on handler").
+    expect(res.body).toBe('Audit failure');
   });
 
   it('still serves the request when the broker is down, unless block-on-failure is set', async () => {
@@ -749,6 +749,24 @@ describe('error log lines', () => {
       ['ERROR', 'NotFoundException Client not found for the provided clientId and subscriptionId', false],
       ['ERROR', 'Validation failed: eventTypes must contain at least one value', false],
     ]);
+  });
+
+  // MS05 review: the client gets a generic message, the log keeps the detail.
+  it('logs the detail of a 500 and answers with a generic message', async () => {
+    const setSecret = vi.spyOn(logged.secrets, 'setSecret').mockRejectedValueOnce(new Error('vault unavailable'));
+    try {
+      const res = await post(validRequest, '99999999-9999-4999-8999-999999999999');
+      expect(res.statusCode).toBe(500);
+      expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'An unexpected error occurred' });
+      expect(res.body).not.toContain('vault');
+    } finally {
+      setSecret.mockRestore();
+    }
+    expect(errorLines().at(-1)).toMatchObject({
+      level: 'ERROR',
+      message: 'Exception vault unavailable',
+      err: { message: 'vault unavailable' },
+    });
   });
 
   it('logs an unknown path at DEBUG', async () => {

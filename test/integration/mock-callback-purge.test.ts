@@ -43,12 +43,11 @@ describe('mock callback (DEVELOPER, DEV and SIT only)', () => {
     expect((await t.app.inject({ url: '/mock-callback/received' })).body).toBe('[]');
   });
 
-  it('answers a missing signature header with 500, as the Java catch-all handler does', async () => {
+  // Java's catch-all handler answers 500, naming the handler's parameter type (MS05 review).
+  it('answers a missing signature header with 400', async () => {
     const res = await post('{}', { 'x-key-id': 'kid-v1-a' });
-    expect(res.statusCode).toBe(500);
-    expect(res.json<{ message: string }>().message).toBe(
-      "Required request header 'X-Signature' for method parameter type String is not present",
-    );
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'invalid_request', message: "Missing request header 'X-Signature'" });
   });
 
   it('is not registered outside DEVELOPER, DEV and SIT', async () => {

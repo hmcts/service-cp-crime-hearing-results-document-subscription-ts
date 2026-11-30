@@ -1,3 +1,4 @@
+import { mapError } from '../../src/http/error-handler.js';
 import { describe, expect, it, vi } from 'vitest';
 import { buildAuditMessage } from '../../src/audit/audit.js';
 import { isExemptFromValidation } from '../../src/auth/policy.js';
@@ -240,6 +241,16 @@ describe('HttpStatusError', () => {
   it('formats like RestTemplate’s HttpClientErrorException', () => {
     expect(new HttpStatusError(404, '{"x":1}').message).toBe('404 Not Found: "{"x":1}"');
     expect(new HttpStatusError(502, '').message).toBe('502 Bad Gateway: [no body]');
+  });
+
+  // MS05 review: the backend's 4xx is kept, its body is logged but not returned.
+  it('maps an upstream 4xx to its status without the upstream body', () => {
+    expect(mapError(new HttpStatusError(404, '{"secret":"internal"}'), undefined)).toEqual({
+      status: 404,
+      code: 'invalid_request',
+      message: 'Upstream request failed: 404 Not Found',
+      log: 'HttpClientErrorException 404 Not Found: "{"secret":"internal"}"',
+    });
   });
 });
 

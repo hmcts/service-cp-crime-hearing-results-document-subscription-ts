@@ -73,19 +73,20 @@ describe('log injection', () => {
     });
     const messages = messagesSince(start);
     expectSingleLineMessages(messages);
-    expect(messages.at(-1)).toMatch(/Invalid UUID string: x {2}forged$/);
+    // The value is not repeated in the message (MS05 review: no request text in error messages).
+    expect(messages.at(-1)).toBe('Validation failed: X-Correlation-Id must be a UUID');
     // The MDC field is a JSON string, so its CR LF is escaped, as in the Java service's logs.
     expect(capture.lines().at(-1)!['X-Correlation-Id']).toBe('x\r\nforged');
   });
 
-  it("an invalid X-Correlation-Id is logged on one line, and the 400 keeps Java's message", async () => {
+  it('an invalid X-Correlation-Id is logged on one line, and the 400 names the header', async () => {
     const start = capture.lines().length;
     const res = await t.app.inject({
       url: `/client-subscriptions/${CLIENT}/documents/${CLIENT}`,
       headers: { authorization, 'x-correlation-id': 'x\ty' },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json<{ message: string }>().message).toContain('Invalid UUID string: x\ty');
+    expect(res.json<{ message: string }>().message).toBe('X-Correlation-Id must be a UUID');
     expectSingleLineMessages(messagesSince(start));
   });
 
@@ -96,11 +97,11 @@ describe('log injection', () => {
       headers: { authorization },
     });
     expect(res.statusCode).toBe(400);
-    // The response keeps Java's message, decoded path value included.
-    expect(res.json<{ message: string }>().message).toMatch(/Invalid UUID string: a\r\nforged$/);
+    // Java's message repeats the decoded path value; this one names the parameter only.
+    expect(res.json<{ message: string }>().message).toBe('clientSubscriptionId must be a UUID');
     const messages = messagesSince(start);
     expectSingleLineMessages(messages);
-    expect(messages.at(-1)).toMatch(/Invalid UUID string: a {2}forged$/);
+    expect(messages).not.toContain('forged');
   });
 
   it('an event type with CR LF stays on one line', async () => {
@@ -137,10 +138,7 @@ describe('log injection', () => {
     expect(res.statusCode).toBe(400);
     const lines = capture.lines().slice(start);
     expect(lines.every((line) => line['X-Correlation-Id'] === correlationId)).toBe(true);
-    expect(messagesSince(start)).toContain(
-      "Validation failed: Method parameter 'clientSubscriptionId': Failed to convert value of type " +
-        "'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: not-a-uuid",
-    );
+    expect(messagesSince(start)).toContain('Validation failed: clientSubscriptionId must be a UUID');
   });
 });
 

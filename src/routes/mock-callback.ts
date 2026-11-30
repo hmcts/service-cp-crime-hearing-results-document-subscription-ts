@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyPluginCallback } from 'fastify';
 import { KEY_ID_HEADER, SIGNATURE_HEADER } from '../clients/callback-client.js';
-import { HttpError } from '../errors.js';
+import { badRequest } from '../errors.js';
 import { isValidSignature } from '../hmac.js';
 import { namedLogger, type Logger } from '../logger.js';
 import type { SecretStore } from '../secret-store.js';
@@ -49,17 +49,11 @@ export function mockCallbackRoutes(secrets: SecretStore, logger: Logger): Fastif
   };
 }
 
-// A missing @RequestHeader reaches the Java catch-all handler, hence 500 rather than 400.
+// A missing header is a 400. In Java it reaches the catch-all handler, a 500 whose message names the
+// handler's parameter type (MS05 review).
 function requiredHeader(headers: Record<string, string | string[] | undefined>, name: string): string {
   const value = headers[name.toLowerCase()];
   const text = Array.isArray(value) ? value[0] : value;
-  if (text === undefined) {
-    throw new HttpError(
-      500,
-      `Required request header '${name}' for method parameter type String is not present`,
-      'internal_error',
-      'Exception',
-    );
-  }
+  if (text === undefined) throw badRequest(`Missing request header '${name}'`);
   return text;
 }
