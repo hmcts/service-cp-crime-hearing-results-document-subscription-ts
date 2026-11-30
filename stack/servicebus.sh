@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 NET=hrds
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
 
-docker rm -f hrds-sqledge hrds-servicebus >/dev/null 2>&1 || true
+docker rm -fv hrds-sqledge hrds-servicebus >/dev/null 2>&1 || true
 docker run -d --name hrds-sqledge --network "$NET" --platform linux/amd64 --network-alias sqledge \
   -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=Str0ngPassword!' \
   mcr.microsoft.com/azure-sql-edge:latest >/dev/null
