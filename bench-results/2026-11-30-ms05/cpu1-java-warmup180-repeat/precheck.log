@@ -1,0 +1,7 @@
+== 2026-12-01T08:49:50Z java-fixed event-types: outside load 0.32 (clear; processes 0.29, user.slice 0.32); 08:49:50 up 8 days, 14:57,  1 user,  load average: 1.34, 0.68, 0.39
+   top outside: (process list omitted)
+== 2026-12-01T08:49:50Z java-fixed event-types:  08:49:50 up 8 days, 14:57,  1 user,  load average: 1.34, 0.68, 0.39
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during java-fixed event-types-r1: outside load 0.34 over 28 s (ok; processes 0.23, user.slice 0.34); (process list omitted)
+   during java-fixed event-types-r2: outside load 0.32 over 28 s (ok; processes 0.22, user.slice 0.32); (process list omitted)
+   during java-fixed event-types-r3: outside load 0.38 over 28 s (ok; processes 0.27, user.slice 0.38); (process list omitted)

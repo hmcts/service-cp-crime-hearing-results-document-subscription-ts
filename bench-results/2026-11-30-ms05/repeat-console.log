@@ -1,0 +1,4 @@
+java-fixed,event-types,1234,20.76,149.77,266.03,0,0,427.5,427.9,428.2
+java-fixed,event-types,1593,15.54,124.25,225.64,0,0,436.5,436.6,437.0
+java-fixed,event-types,1901,12.1,108.52,189.92,0,0,446.3,446.4,446.8
+Results in bench-results/2026-11-30-ms05/cpu1-java-warmup180-repeat
