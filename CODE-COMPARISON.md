@@ -10,6 +10,10 @@ On `ms05-review` (the MS05 code review applied) the production code is 3,405 lin
 That branch drops the `UUID.fromString` port, the epoch-seconds half of `time.ts` and the number-source JSON parser
 from "What parity costs" below. The figures on this page are for `main`.
 
+On `code-review`, the port "with the code review" (the 19 Nov and MS05 reviews as one: `idiomatic` plus the MS05
+changes), the production code is 3,058 lines (−457, −13.0% against `main`; Java 3,060) and there are 322 tests:
+see [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md).
+
 ## Lines of code
 
 "Code" excludes blank lines and comments; the figure in brackets includes comments. Generated OpenAPI code is excluded on both sides (Java
