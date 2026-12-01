@@ -21,8 +21,9 @@ record are in [`bench-results/2026-11-19-linux`](bench-results/2026-11-19-linux/
 Java is reported with a 180 s warm-up, because after 30 s its JIT is still compiling. With a 30 s warm-up, each of
 its repetitions was faster than the last.
 
-Sizing from these figures (below): **TS 100 Mi request, 720 Mi limit**; Java 768 Mi / 1,344 Mi. This supersedes the
-128 MiB statement in earlier reports.
+Sizing from these figures (below): **TS (`main`) 100 Mi request, 720 Mi limit**; Java 768 Mi / 1,344 Mi. This
+supersedes the 128 MiB statement in earlier reports. `idiomatic`, which streams chunked documents, measured
+105 Mi / 230 Mi (IDIOMATIC.md); `code-review` has the same download path and is not yet measured (below).
 
 ### MS05 review branch (`ms05-review`): not yet measured
 
@@ -49,6 +50,40 @@ CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 WARMUP=180 IMPLS="ja
 scripts/doc-memory/docmem.py $R/doc-memory ts-ms05 hrds-ts:ms05 --cpus 2 --cpuset 4,5 --client-cpuset 2,3,8,9 \
   --mem 2g --modes declared,chunked --sizes 10 --conc 10,25 --reps 3 --rate 2M
 ```
+
+### Code-review branch (`code-review`): not yet measured
+
+`code-review` is the port "with the code review": `idiomatic` (19 Nov review) plus the MS05 changes
+(CODE-REVIEW-COMBINED.md). Its request path is `idiomatic`'s plus, for writes, nothing unless
+`AUDIT_BLOCK_ON_FAILURE=true` (the before-commit audit message; the benchmark runs with the default,
+false), and for inbound events a SHA-1 of two UUIDs instead of a random UUID. The download path is
+`idiomatic`'s (chunked documents streamed), so its sizing is expected to be `idiomatic`'s
+(105 Mi / 230 Mi, IDIOMATIC.md) until measured. To measure it with the same harness, in a quiet
+session, with the parity port and Java alongside as in the other sessions:
+
+```sh
+stack/up.sh                                    # then wait for the emulator: docker logs hrds-servicebus
+docker rm -f hrds-java hrds-ts                 # the benchmark starts each image alone
+git checkout code-review && docker build -t hrds-ts:code-review . && docker build -t bench-wrk scripts/wrk
+R=bench-results/<date>-code-review
+IM="ts-code-review:hrds-ts:code-review ts:hrds-ts:latest"
+CPUS=1 APP_CPUSET=4   WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 IMPLS="$IM" OUT=$R/cpu1 scripts/benchmark.sh
+CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 IMPLS="$IM" OUT=$R/cpu2 scripts/benchmark.sh
+# Java in the same session, 180 s warm-up
+CPUS=1 APP_CPUSET=4   WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 WARMUP=180 IMPLS="java-fixed:hrds-java:fixed" \
+  OUT=$R/cpu1-java-warmup180 scripts/benchmark.sh
+CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 WARMUP=180 IMPLS="java-fixed:hrds-java:fixed" \
+  OUT=$R/cpu2-java-warmup180 scripts/benchmark.sh
+# document-download memory (bench-blob and the stubs as in 2026-11-19-linux/README.md); chunked is
+# the case the 19 Nov review's streaming changed
+scripts/doc-memory/docmem.py $R/doc-memory ts-code-review hrds-ts:code-review --cpus 2 --cpuset 4,5 \
+  --client-cpuset 2,3,8,9 --mem 2g --modes declared,chunked --sizes 10 --conc 10,25 --reps 3 --rate 2M
+```
+
+`bench-results/2026-11-20-idiomatic/run.sh` is the same sequence for `idiomatic` (it also pins the stack
+containers); copying it with `IM` set as above runs the same phases. The
+stack's container pinning (Postgres, Artemis and WireMock on 1,7; Service Bus and SQL Edge on 0,6) is
+described in [`bench-results/2026-11-19-linux`](bench-results/2026-11-19-linux/README.md).
 
 ### Footprint
 
