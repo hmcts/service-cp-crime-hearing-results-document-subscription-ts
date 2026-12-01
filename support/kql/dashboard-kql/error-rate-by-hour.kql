@@ -1,0 +1,15 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/dashboard-kql/error-rate-by-hour.kql in the Java repository.
+// Java counted ResponseStatusException lines at error level: every 4xx and 5xx the handler
+// answered. Here a 4xx is http.request.rejected (warn) and a 5xx http.request.failed (error); both
+// are counted, so the chart keeps its meaning.
+ContainerLogV2
+| where PodNamespace  == 'ns-dev-amp-01'
+| where TimeGenerated > ago(7d)
+| where ContainerName != 'istio-proxy'
+| where PodName startswith 'hearing-results-document-subscription'
+| where LogMessage contains "http.request"
+| extend LogJson = parse_json(LogMessage)
+| where tostring(LogJson.event) in ("http.request.rejected", "http.request.failed")
+| summarize ErrorCount = count() by bin(TimeGenerated, 1h)
+| render timechart

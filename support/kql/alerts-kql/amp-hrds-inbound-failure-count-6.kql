@@ -1,0 +1,15 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/alerts-kql/amp-hrds-inbound-failure-count-6.kql in the Java repository.
+// Java alerted on the sixth failure. A permanent failure (cause "permanent") is dead-lettered on
+// its first attempt and never reaches 6, so it is alerted on as well.
+ContainerLogV2
+| where PodName startswith "hearing-results-document-subscription"
+| where PodName !contains "dbsetup"
+| where ContainerName == "springboot-app"
+| where LogMessage contains "servicebus.message"
+| extend LogJson = parse_json(LogMessage)
+| where tostring(LogJson.event) in ("servicebus.message.failed", "servicebus.message.dead_lettered")
+| where tostring(LogJson.queue) == "hrds.notifications.inbound"
+| where toint(LogJson.failureCount) == 6 or tostring(LogJson.cause) == "permanent"
+| project TimeGenerated, Level = tostring(LogJson.level), CorrId = tostring(split(tostring(LogJson.correlationId), "-")[-1]), Event = tostring(LogJson.event), Fields = LogMessage
+| order by TimeGenerated asc

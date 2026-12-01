@@ -1,0 +1,16 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/logs-kql/dlq-failures-by-queue-by-day.kql in the Java repository.
+// Java's "handleError unexpected error on <queue> moving to DLQ" is the processor error event. Messages
+// dead-lettered by the retry policy are servicebus.message.dead_lettered, also by queue; both are
+// counted, with the cause.
+ContainerLogV2
+| where PodName startswith "hearing-results-document-subscription"
+| where PodName !contains "dbsetup"
+| where ContainerName == "springboot-app"
+| where LogMessage contains "servicebus."
+| extend LogJson = parse_json(LogMessage)
+| extend Event = tostring(LogJson.event)
+| where Event in ("servicebus.processor.error", "servicebus.message.dead_lettered")
+| extend Queue = tostring(LogJson.queue), Cause = iif(Event == "servicebus.processor.error", "processor_error", tostring(LogJson.cause))
+| summarize Count = count() by Queue, Cause, Day = bin(TimeGenerated, 1d)
+| order by Day asc, Queue asc

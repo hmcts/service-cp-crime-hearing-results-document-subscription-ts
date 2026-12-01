@@ -1,0 +1,12 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/dashboard-kql/errors-recent.kql in the Java repository.
+ContainerLogV2
+| where PodNamespace  == 'ns-dev-amp-01'
+| where TimeGenerated > ago(7d)
+| where ContainerName != 'istio-proxy'
+| where PodName startswith 'hearing-results-document-subscription'
+| extend LogJson = parse_json(LogMessage)
+| where tostring(LogJson.level) == 'error'
+| order by TimeGenerated desc
+| take 50
+| project TimeGenerated, Event = tostring(LogJson.event), Fields = LogMessage

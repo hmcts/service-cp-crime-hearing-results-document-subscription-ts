@@ -1,0 +1,15 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/dashboard-kql/get-documents-by-hour.kql in the Java repository.
+ContainerLogV2
+| where PodNamespace  == 'ns-dev-amp-01'
+| where TimeGenerated > ago(1d)
+| where ContainerName != 'istio-proxy'
+| where PodName startswith 'hearing-results-document-subscription'
+| where LogMessage contains "document.requested"
+| extend LogJson = parse_json(LogMessage)
+| where tostring(LogJson.event) == "document.requested"
+| make-series GetDocument = count() default=0
+    on TimeGenerated
+    from ago(1d) to now()
+    step 1h
+| render columnchart

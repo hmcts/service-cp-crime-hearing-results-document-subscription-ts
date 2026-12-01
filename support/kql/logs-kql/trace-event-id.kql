@@ -1,0 +1,21 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/logs-kql/trace-event-id.kql in the Java repository.
+let correlationId = toscalar(
+    ContainerLogV2
+    | where PodName startswith "hearing-results-document-subscription"
+    | where PodName !contains "dbsetup"
+    | where ContainerName == "springboot-app"
+    | where LogMessage contains "REPLACE_ME"
+    | extend LogJson = parse_json(LogMessage)
+    | where isnotempty(tostring(LogJson.correlationId))
+    | project CorrelationId = tostring(LogJson.correlationId)
+    | take 1
+);
+ContainerLogV2
+| where PodName startswith "hearing-results-document-subscription"
+| where PodName !contains "dbsetup"
+| where ContainerName == "springboot-app"
+| where LogMessage contains correlationId
+| extend LogJson = parse_json(LogMessage)
+| project TimeGenerated, Level = tostring(LogJson.level), CorrId = tostring(split(tostring(LogJson.correlationId), "-")[-1]), Event = tostring(LogJson.event), Fields = LogMessage
+| order by TimeGenerated asc

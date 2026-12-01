@@ -1,0 +1,11 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/alerts-kql/amp-hrds-duplicate-subscription.kql in the Java repository.
+ContainerLogV2
+| where PodName startswith "hearing-results-document-subscription"
+| where PodName !contains "dbsetup"
+| where ContainerName == "springboot-app"
+| where LogMessage contains "client_subscription.duplicate"
+| extend LogJson = parse_json(LogMessage)
+| where tostring(LogJson.event) == "client_subscription.duplicate"
+| project TimeGenerated, Level = tostring(LogJson.level), CorrId = tostring(split(tostring(LogJson.correlationId), "-")[-1]), Event = tostring(LogJson.event), Fields = LogMessage
+| order by TimeGenerated asc

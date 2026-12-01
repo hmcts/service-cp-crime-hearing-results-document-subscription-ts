@@ -1,0 +1,19 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/dashboard-kql/all-logs-recent.kql in the Java repository.
+ContainerLogV2
+| where PodNamespace  == 'ns-dev-amp-01'
+| where TimeGenerated > ago(12h)
+| where ContainerName != 'istio-proxy'
+| where PodName startswith 'hearing-results-document-subscription'
+| extend LogJson = parse_json(LogMessage)
+// No message text: the event name, and the whole line for its fields.
+| extend Event = tostring(LogJson.event)
+| extend Level = tostring(LogJson.level)
+| extend LocalTime = datetime_utc_to_local(TimeGenerated, 'Europe/London')
+| order by LocalTime desc
+| take 500
+| project
+    ['LocalTime'] = format_datetime(LocalTime, 'yyyy-MM-dd HH:mm:ss'),
+    Level,
+    Event,
+    Fields = LogMessage

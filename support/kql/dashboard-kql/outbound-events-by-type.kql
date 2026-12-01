@@ -1,0 +1,17 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/dashboard-kql/outbound-events-by-type.kql in the Java repository.
+let events =
+    ContainerLogV2
+    | where PodNamespace == 'ns-dev-amp-01'
+    | where TimeGenerated > ago(24h)
+    | where ContainerName != 'istio-proxy'
+    | where PodName startswith 'hearing-results-document-subscription'
+    | where LogMessage contains "notification.inbound.processing"
+    | extend LogJson = parse_json(LogMessage)
+    | where tostring(LogJson.event) == "notification.inbound.processing"
+    | extend EventType = tostring(LogJson.eventType)
+    | where isnotempty(EventType)
+    | summarize Count = count() by EventType;
+events
+| project EventType = tostring(EventType), Count = toint(Count)
+| order by Count desc

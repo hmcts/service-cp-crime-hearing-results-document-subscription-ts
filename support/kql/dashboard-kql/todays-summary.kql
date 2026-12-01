@@ -1,0 +1,26 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/dashboard-kql/todays-summary.kql in the Java repository.
+let today =
+    ContainerLogV2
+    | where PodNamespace == 'ns-dev-amp-01'
+    | where ContainerName != 'istio-proxy'
+    | where PodName startswith 'hearing-results-document-subscription'
+    | where TimeGenerated >= startofday(now())
+    | extend LogJson = parse_json(LogMessage)
+    | extend Event = tostring(LogJson.event), Level = tostring(LogJson.level);
+union
+(today
+    | where Event == "notification.received"
+    | summarize Count = count()
+    | extend Metric = 'Notifications Received'),
+(today
+    | where Level == 'error'
+    | summarize Count = count()
+    | extend Metric = 'Errors'),
+// Java's ResponseStatusException lines: every 4xx and 5xx the handler answered.
+(today
+    | where Event in ("http.request.rejected", "http.request.failed")
+    | summarize Count = count()
+    | extend Metric = 'Response Exceptions')
+| project Metric, Count
+| order by Metric asc

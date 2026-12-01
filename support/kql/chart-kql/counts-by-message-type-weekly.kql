@@ -1,0 +1,28 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/chart-kql/counts-by-message-type-weekly.kql in the Java repository.
+ContainerLogV2
+| where TimeGenerated >= ago(28d)
+| where PodName startswith "hearing-results-document-subscription"
+| where PodName !contains "dbsetup"
+| extend LogJson = parse_json(LogMessage)
+| extend Event = tostring(LogJson.event)
+| where Event in ("notification.received", "callback.sending", "document.requested", "servicebus.message.dead_lettered")
+| extend MessageType = case(
+    Event == "notification.received",            'Inbound notification',
+    Event == "callback.sending",                 'Outbound notification',
+    Event == "document.requested",               'Get Document',
+    Event == "servicebus.message.dead_lettered", 'Queue failures',
+    'Other'
+)
+| summarize Count = count() by MessageType, Week = strcat("w/c ", format_datetime(startofweek(TimeGenerated), "dd/MM/yyyy"))
+| evaluate pivot(Week, sum(Count), MessageType)
+| join kind=leftouter (
+    datatable(MessageType:string, SortOrder:int)[
+        'Inbound notification', 1,
+        'Outbound notification', 2,
+        'Get Document', 3,
+        'Queue failures', 4
+    ]
+) on MessageType
+| order by SortOrder asc
+| project-away SortOrder, MessageType1

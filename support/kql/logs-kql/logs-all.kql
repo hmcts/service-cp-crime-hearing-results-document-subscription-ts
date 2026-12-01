@@ -1,0 +1,14 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/logs-kql/logs-all.kql in the Java repository.
+ContainerLogV2
+| where PodName startswith "hearing-results-document-subscription"
+| where PodName !contains "dbsetup"
+| where ContainerName == "springboot-app"
+| extend LogJson = parse_json(LogMessage)
+| extend IsJson = isnotempty(tostring(LogJson.level))
+| project TimeGenerated,
+    Level  = iif(IsJson, tostring(LogJson.level), "-"),
+    CorrId = iif(IsJson, tostring(split(tostring(LogJson.correlationId), "-")[-1]), "-"),
+    Event  = iif(IsJson, tostring(LogJson.event), "-"),
+    Fields = LogMessage
+| order by TimeGenerated asc

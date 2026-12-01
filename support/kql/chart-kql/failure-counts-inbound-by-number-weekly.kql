@@ -1,0 +1,23 @@
+// Rewritten for the code-review branch's structured log events (CODE-REVIEW-COMBINED.md, "KQL").
+// Java original: support/chart-kql/failure-counts-inbound-by-number-weekly.kql in the Java repository.
+ContainerLogV2
+| where PodName startswith "hearing-results-document-subscription"
+| where PodName !contains "dbsetup"
+| where ContainerName == "springboot-app"
+| where LogMessage contains "servicebus.message"
+| extend LogJson = parse_json(LogMessage)
+| where tostring(LogJson.event) in ("servicebus.message.failed", "servicebus.message.dead_lettered")
+| where tostring(LogJson.queue) == "hrds.notifications.inbound"
+| extend FailureCount = toint(LogJson.failureCount)
+| where isnotnull(FailureCount)
+| summarize
+    ['01'] = countif(FailureCount == 1),
+    ['02'] = countif(FailureCount == 2),
+    ['03'] = countif(FailureCount == 3),
+    ['04'] = countif(FailureCount == 4),
+    ['05'] = countif(FailureCount == 5),
+    ['06'] = countif(FailureCount == 6),
+    ['10'] = countif(FailureCount == 10),
+    ['20'] = countif(FailureCount == 20)
+    by Week = startofweek(TimeGenerated)
+| order by Week asc
