@@ -1,0 +1,13 @@
+impl,scenario,req_per_sec,p50_ms,p90_ms,p99_ms,non2xx,socket_errors,peak_mib,peak_current_mib,cgroup_peak_mib
+java-fixed,health,12312,3.19,11.48,27.75,0,0,382.3,382.5,384.3
+java-fixed,health,12565,3.17,11.22,26.83,0,0,382.3,382.4,384.3
+java-fixed,health,12661,3.07,11.26,26.16,0,0,382.2,382.4,384.3
+java-fixed,event-types,3224,7.39,54.19,99.15,0,0,523.4,523.6,523.9
+java-fixed,event-types,3191,7.5,54.9,106.73,0,0,579.4,579.5,579.9
+java-fixed,event-types,3432,6.8,50.79,92.68,0,0,580.0,580.4,580.5
+java-fixed,get-subscription,3148,8.29,49.69,91,0,0,597.7,597.9,598.1
+java-fixed,get-subscription,3168,8.32,49.73,90.21,0,0,597.6,597.8,598.1
+java-fixed,get-subscription,3168,8.3,49.74,90.46,0,0,597.4,597.6,598.1
+java-fixed,create,1507,29.2,54.29,96.11,0,0,620.2,620.4,620.7
+java-fixed,create,1514,29.16,53.62,92.05,0,0,620.3,620.4,620.7
+java-fixed,create,1500,29.3,54.47,133.69,0,0,620.2,620.4,620.7

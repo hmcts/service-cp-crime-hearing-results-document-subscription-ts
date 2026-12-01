@@ -1,0 +1,769 @@
+DIFF    run 1
+--- java
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 1,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+--- ts
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 0,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+DIFF    run 2
+--- java
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 1,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+--- ts
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 0,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+DIFF    run 3
+--- java
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 1,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+--- ts
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 0,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+DIFF    run 4
+--- java
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 1,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+--- ts
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 0,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+DIFF    run 5
+--- java
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 1,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+--- ts
+{
+  "notifyStatus": 202,
+  "notifyBody": "",
+  "correlationIdEchoed": true,
+  "materialRequests": [
+    {
+      "method": "GET",
+      "path": "/material-query-api/query/api/rest/material/material/<materialId>/metadata",
+      "headers": {
+        "Accept": "application/vnd.material.query.material-metadata+json",
+        "CJSCPPUID": "00000000-0000-0000-0000-000000000000",
+        "X-Correlation-Id": "<same as request>"
+      }
+    }
+  ],
+  "callbacks": [
+    {
+      "path": "/callback/first",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    },
+    {
+      "path": "/callback/second",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "text/plain, application/json, application/*+json, */*",
+        "X-Key-Id": "kid-v1-<uuid>",
+        "X-Correlation-Id": "<same as request>"
+      },
+      "signatureValid": true,
+      "body": {
+        "eventType": "PRISON_COURT_REGISTER_GENERATED",
+        "hearingId": "7f3b0726-ab6e-8579-2bb4-dd0870bcbf5a",
+        "masterDefendantId": "8b8f1c3a-9a41-4f0f-b8a0-1c23d9e8a111",
+        "documentId": "<stored documentId>",
+        "documentGeneratedTimestamp": "2024-01-15T10:30:00Z",
+        "cases": [
+          {
+            "urn": "CT98KRYCAP"
+          },
+          {
+            "urn": "AB75123123"
+          }
+        ],
+        "prisonEmailAddress": "prison@moj.gov.uk"
+      }
+    }
+  ],
+  "documentMappings": 0,
+  "storedMappings": [
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1",
+    "6c198796-08bb-4803-b456-fa0c29ca6021 / event type 1"
+  ]
+}
+
+0/5 runs match
+latency POST -> last callback, median: java 151 ms, ts 60 ms
+java runs: 379, 278, 151, 140, 147 ms; ts runs: 329, 69, 58, 60, 56 ms

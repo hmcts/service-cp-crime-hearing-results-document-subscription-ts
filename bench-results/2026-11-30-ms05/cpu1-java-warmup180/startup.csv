@@ -1,0 +1,6 @@
+impl,run,startup_ms,idle_mib,idle_current_mib,peak_mib
+java-fixed,1,21667,309.9,310.0,310.3
+java-fixed,2,21134,301.0,301.1,301.8
+java-fixed,3,21775,299.7,299.9,300.3
+java-fixed,4,22142,306.6,306.8,307.2
+java-fixed,5,21254,309.4,309.5,310.2

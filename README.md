@@ -14,6 +14,11 @@ Postgres schema and Flyway migrations, the same Service Bus queues and message f
 HMAC-signed callbacks and the same audit messages to Artemis, so either service can take over from
 the other on the same database and queues.
 
+**Branch `ms05-review`**: `main` (the like-for-like parity port, 2bdf021) with the MS05 code review
+applied. Some of its changes deliberately break parity with Java; each is listed under "Deliberate
+differences" below and in [MS05-REVIEW.md](MS05-REVIEW.md), with the evidence and the parity
+results for both branches.
+
 Node 22, Fastify 5, Kysely + pg, `@azure/service-bus`, `@azure/keyvault-secrets`, jose, rhea, croner,
 prom-client, pino. Tests with Vitest against a real Postgres.
 
@@ -106,6 +111,12 @@ Two scripts compare the services, both against the local stack and both with tok
   callback body, valid HMAC signatures, the stored document mapping, and no callback to a subscriber
   of another event type.
 
+On `ms05-review` (30 Nov 2026, against `hrds-java:original`) `parity-check.ts` gives 47/56: the
+56 audit messages match, and the 9 requests that differ differ only in the error message (and, for
+`/mock-callback` without headers, 400 instead of 500), as the MS05 review intended; `main` gave
+56/56 in the same session. The queue flow matches except that an event sent again reuses its
+document mapping. Details in [MS05-REVIEW.md](MS05-REVIEW.md) and `parity-results/20261130-ms05/`.
+
 These are bounded checks of the cases they contain, not a proof of full equivalence. The log lines
 the Java service's KQL alerts, charts and dashboards match are checked by
 `test/integration/log-contract.test.ts`, which runs the code that writes them.
@@ -160,6 +171,40 @@ Deliberate differences:
 - `MATERIAL_DOCUMENT_MAX_BYTES` (default 0, no limit, as in Java) refuses a larger document with
   500 `Document is larger than MATERIAL_DOCUMENT_MAX_BYTES (<n>)`, before anything is sent.
 - A request body over 1 MiB gets 413 (Fastify's limit; Spring has none for JSON).
+- UUIDs in path ids, the `X-Correlation-Id` header and the token's `azp` claim must be canonical
+  (8-4-4-4-12 hex, either case; MS05 review). Java parses them with `UUID.fromString`, which also
+  accepts forms such as `1-1-1-1-1` (read as `00000001-0001-0001-0001-000000000001`); the port
+  answers 400 (path id, header) or 403 (audited route) or 401 (token) as for any other invalid value.
+- An event's `timestamp` must be an ISO-8601 string (MS05 review). Java's Jackson
+  `InstantDeserializer` also reads epoch seconds, as a JSON number or a numeric string
+  (`1730368800`, `"1730368800.5"`), and answers a number too large for a `long` with its own 400;
+  the port answers all of them 400 `Invalid request body: timestamp must be an ISO-8601 date-time`.
+  The other ISO-8601 leniencies Jackson has (lower-case `t`/`z`, `24:00:00`, a leap second, `+00`
+  offsets) are kept, and accepted values are written back exactly as Java writes them.
+- Inbound retries reuse the document id (MS05 review). The `documentId` is a name-based (v5) UUID
+  of the event id and the material id, and the mapping is inserted with `ON CONFLICT DO NOTHING`,
+  so processing an event again stores no second mapping and sends subscribers the same document id
+  and the same signed notification. Java stores a new random `documentId` on every attempt, so each
+  retry sends new notifications for the same document.
+- An event without `custodyEstablishmentDetails` is dead-lettered on its first attempt, before the
+  Material lookup (`PermanentMessageError`, logged as `handleMessage FAILED FINALLY`). Java fails in
+  its mapper after storing a mapping, and retries it until the tries run out (108 attempts with the
+  default settings).
+- An empty `X-Correlation-Id` header counts as absent and a correlation id is generated (MS05
+  review). Java keeps the empty value: an audited route is refused (403), and `POST /notifications`
+  fails when the event is queued (`UUID.fromString("")`), 400 `Invalid UUID string: ` for a known
+  event type and 202 for an unknown one.
+- Error responses carry no internal details (MS05 review). Java's include exception and database
+  messages, Java type and class names and Material's response body. The port answers every 5xx with
+  `An unexpected error occurred` (same status and `error` code), an upstream 4xx with `Upstream
+  request failed: <status>`, a malformed JSON body with `Malformed JSON request body`, a body field
+  that cannot be bound with `Invalid request body: <field> must be a <type>` (Java: `JSON parse
+  error: Cannot deserialize value of type \`java.util.UUID\` ...`), and a path id or
+  `X-Correlation-Id` that is not a UUID with `<name> must be a UUID` (Java: Spring's conversion
+  message naming `java.lang.String` and `java.util.UUID`, with the value). The audit hook's
+  internal reasons (`No @AuditDetail annotation on handler`, `Failed to find correlationId in header
+  or MDC`) are logged and answered `Audit failure`. Each detail is still logged, with the same log
+  line as before. `/mock-callback` answers a missing signature or key id header with 400 (Java: 500).
 - The log line of an unexpected 500 includes the stack trace; Java logs the message only.
 - If a create's transaction fails after its HMAC secret is written (a failed COMMIT, say), the
   port deletes the secret (best effort; Key Vault's delete is soft) and logs the outcome; the
@@ -193,20 +238,13 @@ the lines of TypeScript that exist only for parity (610 in all).
 
 ## Known issues in both services
 
-Kept so that behaviour stays identical; each should be fixed in both.
+What remains after the MS05 review's fixes (listed under "Deliberate differences"); Java has these too.
 
-- Error responses include internal details (Java method signatures and class names in some
-  messages; the port reproduces the text).
-- An event without `custodyEstablishmentDetails` fails on every retry, 108 times in all.
-- Retries are not idempotent: each retry of an inbound event creates a new `documentId` and so new
-  notifications.
-- `POST /notifications` with an empty `X-Correlation-Id` header is accepted by the header check
-  (Spring treats it as absent) but then fails when the event is queued (`UUID.fromString("")`), so
-  a known event type gets 400 `Invalid UUID string: ` and an unknown one 202.
-- Path ids and the `X-Correlation-Id` header are parsed with `UUID.fromString`, which accepts
-  non-canonical forms such as `1-1-1-1-1` (read as `00000001-0001-0001-0001-000000000001`).
-- `timestamp` also accepts epoch seconds, as a number or a numeric string (Jackson's
-  `InstantDeserializer`); a number too large for a `long` is a 400.
+- An inbound retry that fails after some subscribers' notifications were queued queues them again
+  (at-least-once delivery, as in Java). In the port the repeated notification is byte-identical,
+  same `documentId` and signature, so a subscriber can de-duplicate on `documentId`; removing the
+  repeat altogether would need Service Bus duplicate detection on the queues, which both services
+  create without.
 - With the audit broker down, every audited request waits about 2 s for the library to try the
   broker again before it is served (or refused with block-on-failure). The port waits up to 3 s
   (one retry interval and a second, so that failover to the second broker still completes).
@@ -243,4 +281,8 @@ kept as [`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch).
 
 ## Benchmarks and code comparison
 
-See [BENCHMARKS.md](BENCHMARKS.md) and [CODE-COMPARISON.md](CODE-COMPARISON.md).
+See [BENCHMARKS.md](BENCHMARKS.md) and [CODE-COMPARISON.md](CODE-COMPARISON.md). Pod sizing for the
+tested worst case (25 concurrent 10 MiB downloads) is a **100 Mi request and 720 Mi limit** for TS
+(768 Mi / 1,344 Mi for Java); the 128 MiB figure in earlier reports is superseded. If Material always
+declares the document's length, about 230 Mi is enough. Those figures were measured on `main`
+(981da15); `ms05-review` has not been benchmarked yet (BENCHMARKS.md, "MS05 review branch").

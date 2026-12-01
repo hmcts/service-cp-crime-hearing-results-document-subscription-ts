@@ -21,6 +21,35 @@ record are in [`bench-results/2026-11-19-linux`](bench-results/2026-11-19-linux/
 Java is reported with a 180 s warm-up, because after 30 s its JIT is still compiling. With a 30 s warm-up, each of
 its repetitions was faster than the last.
 
+Sizing from these figures (below): **TS 100 Mi request, 720 Mi limit**; Java 768 Mi / 1,344 Mi. This supersedes the
+128 MiB statement in earlier reports.
+
+### MS05 review branch (`ms05-review`): not yet measured
+
+The figures on this page are for `main` (981da15). `ms05-review` changes the error bodies, the audit order of a
+blocking write, UUID and timestamp parsing and the inbound document id, none of which the HTTP scenarios or the
+document downloads exercise heavily, but it has not been benchmarked. To measure it with the same harness, in a quiet
+session, build the image and run the same commands with `hrds-ts:ms05` (see
+[`bench-results/2026-11-19-linux`](bench-results/2026-11-19-linux/README.md) for the pinning and the doc-memory
+setup):
+
+```sh
+stack/up.sh                                    # then wait for the emulator: docker logs hrds-servicebus
+docker rm -f hrds-java hrds-ts                 # the benchmark starts each image alone
+git checkout ms05-review && docker build -t hrds-ts:ms05 . && docker build -t bench-wrk scripts/wrk
+R=bench-results/<date>-ms05
+IM="java-fixed:hrds-java:fixed ts:hrds-ts:latest ts-ms05:hrds-ts:ms05"
+CPUS=1 APP_CPUSET=4   WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 IMPLS="$IM" OUT=$R/cpu1 scripts/benchmark.sh
+CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 IMPLS="$IM" OUT=$R/cpu2 scripts/benchmark.sh
+CPUS=1 APP_CPUSET=4   WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 WARMUP=180 IMPLS="java-fixed:hrds-java:fixed" \
+  OUT=$R/cpu1-java-warmup180 scripts/benchmark.sh
+CPUS=2 APP_CPUSET=4,5 WRK_CPUSET=2,3,8,9 LOAD_RUNS=3 RUNS=5 WARMUP=180 IMPLS="java-fixed:hrds-java:fixed" \
+  OUT=$R/cpu2-java-warmup180 scripts/benchmark.sh
+# document-download memory (bench-blob and the stubs as in 2026-11-19-linux/README.md)
+scripts/doc-memory/docmem.py $R/doc-memory ts-ms05 hrds-ts:ms05 --cpus 2 --cpuset 4,5 --client-cpuset 2,3,8,9 \
+  --mem 2g --modes declared,chunked --sizes 10 --conc 10,25 --reps 3 --rate 2M
+```
+
 ### Footprint
 
 | | Java | TS | Java / TS |
