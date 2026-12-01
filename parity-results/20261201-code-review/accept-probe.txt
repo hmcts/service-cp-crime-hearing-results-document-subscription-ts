@@ -1,0 +1,33 @@
+DIFF 404 400 path id 1-1-1-1-1  (Java accepts, TS refuses)
+SAME 404 404 path id in upper case
+DIFF 200 400 X-Correlation-Id 1-1-1-1-1  (Java accepts, TS refuses)
+DIFF 403 200 X-Correlation-Id empty (event-types)  (TS accepts, Java refuses)
+DIFF 400 202 X-Correlation-Id empty, known event type  (TS accepts, Java refuses)
+DIFF 202 400 timestamp epoch seconds (number)  (Java accepts, TS refuses)
+DIFF 202 400 timestamp epoch seconds (string)  (Java accepts, TS refuses)
+SAME 202 202 timestamp with nanoseconds
+DIFF 400 202 timestamp offset +0100  (TS accepts, Java refuses)
+SAME 400 400 timestamp offset +01
+DIFF 202 400 timestamp leap second  (Java accepts, TS refuses)
+DIFF 202 400 timestamp 24:00  (Java accepts, TS refuses)
+SAME 400 400 timestamp empty string
+DIFF 202 400 eventType a number  (Java accepts, TS refuses)
+SAME 400 400 eventId a urn:uuid
+SAME 202 202 eventId upper case
+DIFF 202 400 email without a dot in the domain  (Java accepts, TS refuses)
+DIFF 202 400 email with a quoted local part  (Java accepts, TS refuses)
+DIFF 202 400 email with a non-ASCII domain  (Java accepts, TS refuses)
+DIFF 202 400 email an IP literal  (Java accepts, TS refuses)
+DIFF 202 400 dateOfBirth null  (Java accepts, TS refuses)
+DIFF 202 400 custodyEstablishmentDetails null  (Java accepts, TS refuses)
+DIFF 202 400 cases null  (Java accepts, TS refuses)
+SAME 400 400 payload an array
+DIFF 202 400 name a number  (Java accepts, TS refuses)
+SAME 202 202 unknown top-level field
+SAME 400 400 subscription: callbackUrl a number
+DIFF 404 400 subscription: eventTypes holding a number  (Java accepts, TS refuses)
+DIFF 404 400 rotate: keyId a number  (Java accepts, TS refuses)
+DIFF 415 400 body as text/plain JSON  (status differs)
+DIFF 500 404 PATCH a subscription  (TS accepts, Java refuses)
+
+22/31 differ
