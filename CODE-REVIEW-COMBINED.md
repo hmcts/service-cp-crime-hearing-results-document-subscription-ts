@@ -1,5 +1,7 @@
 # The port "with the code review"
 
+> **1 Dec 2026:** `code-review` was merged into `main`, so `main` is now this version. The like-for-like port is on the `parity` branch (= `companion-review-fixes`), and the previous `main` is tagged `pre-review-main`.
+
 Branch `code-review`. The COE02 evaluation compares the TypeScript port of the Java service in two forms:
 
 | | Branch | What it is |

@@ -1,15 +1,15 @@
 # service-cp-crime-hearing-results-document-subscription (TypeScript)
 
-> **Branch `code-review`: the port "with the code review".** `idiomatic` (the 19 Nov review's
-> parity-breaking items: TypeBox schemas, structured log events, categorised retries, a module
-> layout) with every MS05 review change on top, as one combined code review. What it contains, item
-> by item, the parity results, the behaviour differences from Java and the test and size figures
-> are in [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md); the 19 Nov items in detail in
-> [IDIOMATIC.md](IDIOMATIC.md) and the MS05 items in [MS05-REVIEW.md](MS05-REVIEW.md). `main` is the
-> port "without the code review" (like-for-like parity). Much of the rest of this README describes
-> the parity port; where it names files (`src/validation.ts`, `src/time.ts`, `src/uuid.ts`,
+> **Branches.** `main` is the port with every code review applied, as one combined review: the
+> 19 Nov review's parity-breaking items (TypeBox schemas, structured log events, categorised retries,
+> a module layout) with every MS05 review change on top. What it contains, item by item, the parity
+> results, the behaviour differences from Java and the test and size figures are in
+> [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md); the 19 Nov items in detail in
+> [IDIOMATIC.md](IDIOMATIC.md) and the MS05 items in [MS05-REVIEW.md](MS05-REVIEW.md). `parity` is
+> the like-for-like port (`2bdf021`, also tagged `pre-review-main`). Much of the rest of this README
+> describes the parity port; where it names files (`src/validation.ts`, `src/time.ts`, `src/uuid.ts`,
 > `src/http/...`) or Java-identical behaviour, IDIOMATIC.md says what replaced them, and the
-> "Deliberate differences" below are those of this branch.
+> "Deliberate differences" below are those of `main`.
 
 A TypeScript port of the Common Platform Java service that lets consumers subscribe to hearing
 result documents (for example prison court registers). It implements the same API contract
