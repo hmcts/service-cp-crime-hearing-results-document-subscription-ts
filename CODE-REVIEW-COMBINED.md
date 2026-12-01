@@ -217,7 +217,8 @@ is from this session (`coverage-code-review.log`). Java: 3,060 lines of producti
 service) and the name-based document id.
 
 Also run on `code-review`: `npm run typecheck`, `npm run lint`, `npm run format:check` (clean);
-`npm audit --omit=dev --audit-level=high` (0 vulnerabilities); `npm run build`; `docker build -t hrds-ts:code-review .`
+`npm audit --omit=dev --audit-level=high` (0 vulnerabilities; the full `npm audit` also 0 after 0df6cb9 updated
+eslint and typescript-eslint's dependencies, development tools only); `npm run build`; `docker build -t hrds-ts:code-review .`
 (`sha256:57a6380cd18f...`) and `scripts/smoke-image.sh hrds-ts:code-review` (healthy; event types, create and read back,
 audited over TLS with host verification). Generated-type drift: this branch has no `src/generated` (the 19 Nov review
 replaced `openapi-typescript` with types from the TypeBox schemas); its place is taken by
@@ -229,7 +230,15 @@ and passes.
 The workflow runs on pull requests and, on this branch only, on pushes to `main` and `code-review` (52b2db7); the
 full `service-bus` job runs on the schedule and on `workflow_dispatch`.
 
-CI_RUNS_PLACEHOLDER
+| Run | Commit | Event | Jobs |
+|---|---|---|---|
+| 46616760034 | 52b2db7 | push, 1 Dec | build ✔ (316 passed, the 6 Service Bus tests skipped as designed in this job; 92.68% lines), image ✔ (build, `smoke-image.sh`, Trivy), service-bus-smoke ✔ (6 passed), service-bus not run (push) |
+| 46616810080 | 52b2db7 | workflow_dispatch, 1 Dec | all four green; the build job's report-only full `npm audit` listed 10 advisories in development tools (1 critical, cross-spawn), fixed in 0df6cb9 |
+| 46617955345 | 0df6cb9 | push, 1 Dec | build ✔, image ✔, service-bus-smoke ✔, service-bus not run (push) |
+| **46617968915** | **0df6cb9** | **workflow_dispatch, 1 Dec** | **all four jobs green**: build ✔ (runtime and full `npm audit` both 0 vulnerabilities; typecheck, lint, format; 316 passed, 6 Service Bus skipped as designed; 92.68% lines), image ✔ (build, `smoke-image.sh`, Trivy), service-bus-smoke ✔ (6 passed), service-bus ✔ (**322 passed, nothing skipped; 92.93 / 88.24 / 92.45 / 94.73%**, the same as the local run) |
+
+0df6cb9 is the last commit that changes code, dependencies, tests, the workflow or the stack scripts; the commits
+after it change documents only.
 
 ## Not done
 
