@@ -1,0 +1,72 @@
+== 2026-12-01T02:33:18Z java-fixed declared 10m c10 r1: outside load 0.24 (clear; processes 0.24, user.slice 0.21); 02:33:18 up 8 days,  8:40,  1 user,  load average: 8.50, 13.87, 15.20
+   top outside: (process list omitted)
+== 2026-12-01T02:34:09Z java-fixed declared 10m c10 r2: outside load 0.25 (clear; processes 0.25, user.slice 0.22); 02:34:09 up 8 days,  8:41,  1 user,  load average: 3.85, 11.79, 14.42
+   top outside: (process list omitted)
+== 2026-12-01T02:35:01Z java-fixed declared 10m c10 r3: outside load 0.26 (clear; processes 0.26, user.slice 0.24); 02:35:01 up 8 days,  8:42,  1 user,  load average: 2.07, 10.10, 13.71
+   top outside: (process list omitted)
+== 2026-12-01T02:35:51Z java-fixed declared 10m c25 r1: outside load 0.32 (clear; processes 0.32, user.slice 0.31); 02:35:51 up 8 days,  8:43,  1 user,  load average: 1.39, 8.71, 13.05
+   top outside: (process list omitted)
+== 2026-12-01T02:36:42Z java-fixed declared 10m c25 r2: outside load 0.26 (clear; processes 0.26, user.slice 0.24); 02:36:42 up 8 days,  8:44,  1 user,  load average: 1.69, 7.72, 12.49
+   top outside: (process list omitted)
+== 2026-12-01T02:37:33Z java-fixed declared 10m c25 r3: outside load 0.23 (clear; processes 0.23, user.slice 0.21); 02:37:33 up 8 days,  8:44,  1 user,  load average: 2.20, 6.84, 11.91
+   top outside: (process list omitted)
+== 2026-12-01T02:38:23Z java-fixed chunked 10m c10 r1: outside load 0.25 (clear; processes 0.25, user.slice 0.23); 02:38:23 up 8 days,  8:45,  1 user,  load average: 2.00, 6.10, 11.39
+   top outside: (process list omitted)
+== 2026-12-01T02:39:14Z java-fixed chunked 10m c10 r2: outside load 0.23 (clear; processes 0.23, user.slice 0.21); 02:39:14 up 8 days,  8:46,  1 user,  load average: 1.46, 5.34, 10.85
+   top outside: (process list omitted)
+== 2026-12-01T02:40:05Z java-fixed chunked 10m c10 r3: outside load 0.25 (clear; processes 0.25, user.slice 0.24); 02:40:05 up 8 days,  8:47,  1 user,  load average: 1.67, 4.84, 10.40
+   top outside: (process list omitted)
+== 2026-12-01T02:40:56Z java-fixed chunked 10m c25 r1: outside load 0.29 (clear; processes 0.27, user.slice 0.29); 02:40:56 up 8 days,  8:48,  1 user,  load average: 1.62, 4.36, 9.94
+   top outside: (process list omitted)
+== 2026-12-01T02:41:47Z java-fixed chunked 10m c25 r2: outside load 0.36 (clear; processes 0.36, user.slice 0.32); 02:41:47 up 8 days,  8:49,  1 user,  load average: 1.12, 3.83, 9.47
+   top outside: (process list omitted)
+== 2026-12-01T02:42:37Z java-fixed chunked 10m c25 r3: outside load 0.25 (clear; processes 0.25, user.slice 0.24); 02:42:37 up 8 days,  8:49,  1 user,  load average: 1.16, 3.45, 9.04
+   top outside: (process list omitted)
+== 2026-12-01T02:43:31Z ts declared 10m c10 r1: outside load 0.24 (clear; processes 0.24, user.slice 0.23); 02:43:31 up 8 days,  8:50,  1 user,  load average: 2.06, 3.35, 8.69
+   top outside: (process list omitted)
+== 2026-12-01T02:44:11Z ts declared 10m c10 r2: outside load 0.24 (clear; processes 0.24, user.slice 0.23); 02:44:11 up 8 days,  8:51,  1 user,  load average: 1.33, 3.00, 8.35
+   top outside: (process list omitted)
+== 2026-12-01T02:44:50Z ts declared 10m c10 r3: outside load 0.42 (clear; processes 0.42, user.slice 0.39); 02:44:50 up 8 days,  8:52,  1 user,  load average: 1.23, 2.77, 8.04
+   top outside: (process list omitted)
+== 2026-12-01T02:45:30Z ts declared 10m c25 r1: outside load 0.22 (clear; processes 0.22, user.slice 0.22); 02:45:30 up 8 days,  8:52,  1 user,  load average: 0.72, 2.45, 7.71
+   top outside: (process list omitted)
+== 2026-12-01T02:46:10Z ts declared 10m c25 r2: outside load 0.29 (clear; processes 0.29, user.slice 0.26); 02:46:10 up 8 days,  8:53,  1 user,  load average: 0.61, 2.21, 7.41
+   top outside: (process list omitted)
+== 2026-12-01T02:46:50Z ts declared 10m c25 r3: outside load 0.29 (clear; processes 0.29, user.slice 0.26); 02:46:50 up 8 days,  8:54,  1 user,  load average: 0.61, 2.01, 7.12
+   top outside: (process list omitted)
+== 2026-12-01T02:47:29Z ts chunked 10m c10 r1: outside load 0.23 (clear; processes 0.23, user.slice 0.23); 02:47:29 up 8 days,  8:54,  1 user,  load average: 0.36, 1.77, 6.82
+   top outside: (process list omitted)
+== 2026-12-01T02:48:09Z ts chunked 10m c10 r2: outside load 0.22 (clear; processes 0.22, user.slice 0.22); 02:48:09 up 8 days,  8:55,  1 user,  load average: 0.38, 1.60, 6.55
+   top outside: (process list omitted)
+== 2026-12-01T02:48:49Z ts chunked 10m c10 r3: outside load 0.33 (clear; processes 0.33, user.slice 0.30); 02:48:49 up 8 days,  8:56,  1 user,  load average: 0.63, 1.52, 6.31
+   top outside: (process list omitted)
+== 2026-12-01T02:49:28Z ts chunked 10m c25 r1: outside load 0.26 (clear; processes 0.26, user.slice 0.23); 02:49:28 up 8 days,  8:56,  1 user,  load average: 0.75, 1.45, 6.09
+   top outside: (process list omitted)
+== 2026-12-01T02:50:08Z ts chunked 10m c25 r2: outside load 0.29 (clear; processes 0.29, user.slice 0.28); 02:50:08 up 8 days,  8:57,  1 user,  load average: 0.77, 1.36, 5.86
+   top outside: (process list omitted)
+== 2026-12-01T02:50:48Z ts chunked 10m c25 r3: outside load 0.34 (clear; processes 0.34, user.slice 0.30); 02:50:48 up 8 days,  8:58,  1 user,  load average: 2.06, 1.64, 5.76
+   top outside: (process list omitted)
+== 2026-12-01T02:51:31Z ts-ms05 declared 10m c10 r1: outside load 0.29 (clear; processes 0.29, user.slice 0.27); 02:51:31 up 8 days,  8:58,  1 user,  load average: 1.53, 1.56, 5.56
+   top outside: (process list omitted)
+== 2026-12-01T02:52:11Z ts-ms05 declared 10m c10 r2: outside load 0.38 (clear; processes 0.38, user.slice 0.38); 02:52:11 up 8 days,  8:59,  1 user,  load average: 1.00, 1.42, 5.35
+   top outside: (process list omitted)
+== 2026-12-01T02:52:51Z ts-ms05 declared 10m c10 r3: outside load 0.48 (clear; processes 0.48, user.slice 0.46); 02:52:51 up 8 days,  9:00,  1 user,  load average: 0.69, 1.29, 5.13
+   top outside: (process list omitted)
+== 2026-12-01T02:53:30Z ts-ms05 declared 10m c25 r1: outside load 0.23 (clear; processes 0.23, user.slice 0.23); 02:53:30 up 8 days,  9:00,  1 user,  load average: 0.46, 1.16, 4.93
+   top outside: (process list omitted)
+== 2026-12-01T02:54:10Z ts-ms05 declared 10m c25 r2: outside load 0.24 (clear; processes 0.24, user.slice 0.23); 02:54:10 up 8 days,  9:01,  1 user,  load average: 1.47, 1.36, 4.84
+   top outside: (process list omitted)
+== 2026-12-01T02:54:50Z ts-ms05 declared 10m c25 r3: outside load 0.29 (clear; processes 0.29, user.slice 0.26); 02:54:50 up 8 days,  9:02,  1 user,  load average: 0.91, 1.24, 4.65
+   top outside: (process list omitted)
+== 2026-12-01T02:55:30Z ts-ms05 chunked 10m c10 r1: outside load 0.26 (clear; processes 0.26, user.slice 0.25); 02:55:30 up 8 days,  9:02,  1 user,  load average: 0.71, 1.15, 4.47
+   top outside: (process list omitted)
+== 2026-12-01T02:56:10Z ts-ms05 chunked 10m c10 r2: outside load 0.24 (clear; processes 0.24, user.slice 0.24); 02:56:10 up 8 days,  9:03,  1 user,  load average: 0.45, 1.04, 4.29
+   top outside: (process list omitted)
+== 2026-12-01T02:56:49Z ts-ms05 chunked 10m c10 r3: outside load 0.31 (clear; processes 0.31, user.slice 0.28); 02:56:49 up 8 days,  9:04,  1 user,  load average: 0.32, 0.94, 4.12
+   top outside: (process list omitted)
+== 2026-12-01T02:57:29Z ts-ms05 chunked 10m c25 r1: outside load 0.24 (clear; processes 0.24, user.slice 0.22); 02:57:29 up 8 days,  9:04,  1 user,  load average: 0.56, 0.94, 3.99
+   top outside: (process list omitted)
+== 2026-12-01T02:58:09Z ts-ms05 chunked 10m c25 r2: outside load 0.26 (clear; processes 0.26, user.slice 0.25); 02:58:09 up 8 days,  9:05,  1 user,  load average: 0.51, 0.88, 3.84
+   top outside: (process list omitted)
+== 2026-12-01T02:58:48Z ts-ms05 chunked 10m c25 r3: outside load 0.33 (clear; processes 0.33, user.slice 0.31); 02:58:48 up 8 days,  9:06,  1 user,  load average: 0.68, 0.88, 3.71
+   top outside: (process list omitted)

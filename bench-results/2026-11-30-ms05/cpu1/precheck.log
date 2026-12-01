@@ -1,0 +1,90 @@
+== 2026-12-01T00:44:15Z java-fixed startup: outside load 0.23 (clear; processes 0.21, user.slice 0.23); 00:44:15 up 8 days,  6:51,  1 user,  load average: 1.17, 1.53, 5.94
+   top outside: (process list omitted)
+== 2026-12-01T00:47:14Z java-fixed health: outside load 0.18 (clear; processes 0.17, user.slice 0.18); 00:47:14 up 8 days,  6:54,  1 user,  load average: 1.88, 1.90, 5.31
+   top outside: (process list omitted)
+== 2026-12-01T00:47:14Z java-fixed health:  00:47:14 up 8 days,  6:54,  1 user,  load average: 1.88, 1.90, 5.31
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during java-fixed health-r1: outside load 0.30 over 28 s (ok; processes 0.19, user.slice 0.30); (process list omitted)
+   during java-fixed health-r2: outside load 0.37 over 28 s (ok; processes 0.26, user.slice 0.37); (process list omitted)
+   during java-fixed health-r3: outside load 0.29 over 28 s (ok; processes 0.19, user.slice 0.29); (process list omitted)
+== 2026-12-01T00:49:27Z java-fixed event-types: outside load 0.17 (clear; processes 0.16, user.slice 0.17); 00:49:27 up 8 days,  6:56,  1 user,  load average: 17.03, 8.88, 7.50
+   top outside: (process list omitted)
+== 2026-12-01T00:49:27Z java-fixed event-types:  00:49:27 up 8 days,  6:56,  1 user,  load average: 17.03, 8.88, 7.50
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during java-fixed event-types-r1: outside load 0.40 over 28 s (ok; processes 0.29, user.slice 0.40); (process list omitted)
+   during java-fixed event-types-r2: outside load 0.41 over 28 s (ok; processes 0.28, user.slice 0.41); (process list omitted)
+   during java-fixed event-types-r3: outside load 0.32 over 28 s (ok; processes 0.21, user.slice 0.32); (process list omitted)
+== 2026-12-01T00:51:40Z java-fixed get-subscription: outside load 0.19 (clear; processes 0.17, user.slice 0.19); 00:51:40 up 8 days,  6:59,  1 user,  load average: 14.75, 11.24, 8.57
+   top outside: (process list omitted)
+== 2026-12-01T00:51:40Z java-fixed get-subscription:  00:51:40 up 8 days,  6:59,  1 user,  load average: 14.75, 11.24, 8.57
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during java-fixed get-subscription-r1: outside load 0.63 over 28 s (ok; processes 0.26, user.slice 0.63); (process list omitted)
+   during java-fixed get-subscription-r2: outside load 0.34 over 28 s (ok; processes 0.23, user.slice 0.34); (process list omitted)
+   during java-fixed get-subscription-r3: outside load 0.33 over 28 s (ok; processes 0.20, user.slice 0.33); (process list omitted)
+== 2026-12-01T00:53:55Z java-fixed create: outside load 0.26 (clear; processes 0.26, user.slice 0.26); 00:53:55 up 8 days,  7:01,  1 user,  load average: 15.24, 13.71, 9.92
+   top outside: (process list omitted)
+== 2026-12-01T00:53:55Z java-fixed create:  00:53:55 up 8 days,  7:01,  1 user,  load average: 15.24, 13.71, 9.92
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during java-fixed create-r1: outside load 0.30 over 28 s (ok; processes 0.20, user.slice 0.30); (process list omitted)
+   during java-fixed create-r2: outside load 0.32 over 28 s (ok; processes 0.22, user.slice 0.32); (process list omitted)
+   during java-fixed create-r3: outside load 0.36 over 28 s (ok; processes 0.23, user.slice 0.36); (process list omitted)
+== 2026-12-01T00:56:31Z ts startup: outside load 0.20 (clear; processes 0.19, user.slice 0.20); 00:56:31 up 8 days,  7:03,  1 user,  load average: 9.21, 12.67, 10.17
+   top outside: (process list omitted)
+== 2026-12-01T00:57:28Z ts health: outside load 0.21 (clear; processes 0.19, user.slice 0.21); 00:57:28 up 8 days,  7:04,  1 user,  load average: 3.79, 10.51, 9.58
+   top outside: (process list omitted)
+== 2026-12-01T00:57:29Z ts health:  00:57:29 up 8 days,  7:04,  1 user,  load average: 3.79, 10.51, 9.58
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during ts health-r1: outside load 0.28 over 28 s (ok; processes 0.18, user.slice 0.28); (process list omitted)
+   during ts health-r2: outside load 0.33 over 28 s (ok; processes 0.23, user.slice 0.33); (process list omitted)
+   during ts health-r3: outside load 0.28 over 28 s (ok; processes 0.18, user.slice 0.28); (process list omitted)
+== 2026-12-01T00:59:42Z ts event-types: outside load 0.29 (clear; processes 0.27, user.slice 0.29); 00:59:42 up 8 days,  7:07,  1 user,  load average: 2.76, 7.70, 8.66
+   top outside: (process list omitted)
+== 2026-12-01T00:59:42Z ts event-types:  00:59:42 up 8 days,  7:07,  1 user,  load average: 2.76, 7.70, 8.66
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during ts event-types-r1: outside load 0.36 over 28 s (ok; processes 0.25, user.slice 0.36); (process list omitted)
+   during ts event-types-r2: outside load 0.34 over 28 s (ok; processes 0.23, user.slice 0.34); (process list omitted)
+   during ts event-types-r3: outside load 0.29 over 28 s (ok; processes 0.18, user.slice 0.29); (process list omitted)
+== 2026-12-01T01:01:55Z ts get-subscription: outside load 0.25 (clear; processes 0.24, user.slice 0.25); 01:01:55 up 8 days,  7:09,  1 user,  load average: 3.80, 6.30, 8.00
+   top outside: (process list omitted)
+== 2026-12-01T01:01:55Z ts get-subscription:  01:01:55 up 8 days,  7:09,  1 user,  load average: 3.80, 6.30, 8.00
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during ts get-subscription-r1: outside load 0.32 over 28 s (ok; processes 0.22, user.slice 0.32); (process list omitted)
+   during ts get-subscription-r2: outside load 0.35 over 28 s (ok; processes 0.25, user.slice 0.35); (process list omitted)
+   during ts get-subscription-r3: outside load 0.37 over 28 s (ok; processes 0.26, user.slice 0.37); (process list omitted)
+== 2026-12-01T01:04:09Z ts create: outside load 0.20 (clear; processes 0.20, user.slice 0.19); 01:04:09 up 8 days,  7:11,  1 user,  load average: 3.29, 5.29, 7.40
+   top outside: (process list omitted)
+== 2026-12-01T01:04:09Z ts create:  01:04:09 up 8 days,  7:11,  1 user,  load average: 3.29, 5.29, 7.40
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during ts create-r1: outside load 0.34 over 28 s (ok; processes 0.23, user.slice 0.34); (process list omitted)
+   during ts create-r2: outside load 0.32 over 28 s (ok; processes 0.21, user.slice 0.32); (process list omitted)
+   during ts create-r3: outside load 0.35 over 28 s (ok; processes 0.22, user.slice 0.35); (process list omitted)
+== 2026-12-01T01:06:45Z ts-ms05 startup: outside load 0.25 (clear; processes 0.25, user.slice 0.25); 01:06:45 up 8 days,  7:14,  1 user,  load average: 2.32, 4.34, 6.73
+   top outside: (process list omitted)
+== 2026-12-01T01:07:42Z ts-ms05 health: outside load 0.16 (clear; processes 0.16, user.slice 0.16); 01:07:42 up 8 days,  7:15,  1 user,  load average: 1.50, 3.74, 6.37
+   top outside: (process list omitted)
+== 2026-12-01T01:07:42Z ts-ms05 health:  01:07:42 up 8 days,  7:15,  1 user,  load average: 1.50, 3.74, 6.37
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during ts-ms05 health-r1: outside load 0.38 over 28 s (ok; processes 0.27, user.slice 0.38); (process list omitted)
+   during ts-ms05 health-r2: outside load 0.36 over 28 s (ok; processes 0.26, user.slice 0.36); (process list omitted)
+   during ts-ms05 health-r3: outside load 0.29 over 28 s (ok; processes 0.18, user.slice 0.29); (process list omitted)
+== 2026-12-01T01:09:56Z ts-ms05 event-types: outside load 0.19 (clear; processes 0.19, user.slice 0.18); 01:09:56 up 8 days,  7:17,  1 user,  load average: 2.15, 3.24, 5.84
+   top outside: (process list omitted)
+== 2026-12-01T01:09:56Z ts-ms05 event-types:  01:09:56 up 8 days,  7:17,  1 user,  load average: 2.15, 3.24, 5.84
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during ts-ms05 event-types-r1: outside load 0.32 over 28 s (ok; processes 0.21, user.slice 0.32); (process list omitted)
+   during ts-ms05 event-types-r2: outside load 0.30 over 28 s (ok; processes 0.19, user.slice 0.30); (process list omitted)
+   during ts-ms05 event-types-r3: outside load 0.33 over 28 s (ok; processes 0.23, user.slice 0.33); (process list omitted)
+== 2026-12-01T01:12:09Z ts-ms05 get-subscription: outside load 0.20 (clear; processes 0.19, user.slice 0.20); 01:12:09 up 8 days,  7:19,  1 user,  load average: 3.46, 3.43, 5.56
+   top outside: (process list omitted)
+== 2026-12-01T01:12:09Z ts-ms05 get-subscription:  01:12:09 up 8 days,  7:19,  1 user,  load average: 3.46, 3.43, 5.56
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during ts-ms05 get-subscription-r1: outside load 0.32 over 28 s (ok; processes 0.22, user.slice 0.32); (process list omitted)
+   during ts-ms05 get-subscription-r2: outside load 0.31 over 28 s (ok; processes 0.18, user.slice 0.31); (process list omitted)
+   during ts-ms05 get-subscription-r3: outside load 0.34 over 28 s (ok; processes 0.23, user.slice 0.34); (process list omitted)
+== 2026-12-01T01:14:23Z ts-ms05 create: outside load 0.22 (clear; processes 0.21, user.slice 0.22); 01:14:23 up 8 days,  7:21,  1 user,  load average: 3.39, 3.64, 5.36
+   top outside: (process list omitted)
+== 2026-12-01T01:14:23Z ts-ms05 create:  01:14:23 up 8 days,  7:21,  1 user,  load average: 3.39, 3.64, 5.36
+bench-app hrds-servicebus hrds-sqledge hrds-artemis hrds-wiremock hrds-db caseman-oracle unrelated-db 
+   during ts-ms05 create-r1: outside load 0.28 over 28 s (ok; processes 0.17, user.slice 0.28); (process list omitted)
+   during ts-ms05 create-r2: outside load 0.34 over 28 s (ok; processes 0.21, user.slice 0.34); (process list omitted)
+   during ts-ms05 create-r3: outside load 0.27 over 28 s (ok; processes 0.17, user.slice 0.27); (process list omitted)

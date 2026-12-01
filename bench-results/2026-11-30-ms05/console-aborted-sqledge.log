@@ -1,0 +1,90 @@
+== 2026-12-01T00:34:24Z cpu1
+NOTICE:  database "bench_java_fixed" does not exist, skipping
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+AggregateError
+  retryable: true,
+  [cause]: AggregateError
+    [errors]: [
+      ServiceBusError: Waiting for cache refresh timed out TrackingId:aa4d30105d8c472eb56d562c5e319e0f_G0, SystemTracker:gateway1, Timestamp:2026-12-01T00:35:04
+        address: undefined,
+        code: 'ServiceTimeout',
+        errno: undefined,
+        port: undefined,
+        syscall: undefined,
+        retryable: true,
+        info: null
+      },
+      ServiceBusError: Waiting for cache refresh timed out TrackingId:aa4d30105d8c472eb56d562c5e319e0f_G0, SystemTracker:gateway1, Timestamp:2026-12-01T00:36:04
+        address: undefined,
+        code: 'ServiceTimeout',
+        errno: undefined,
+        port: undefined,
+        syscall: undefined,
+        retryable: true,
+        info: null
+      },
+      ServiceBusError: Waiting for cache refresh timed out TrackingId:aa4d30105d8c472eb56d562c5e319e0f_G0, SystemTracker:gateway1, Timestamp:2026-12-01T00:37:04
+        address: undefined,
+        code: 'ServiceTimeout',
+        errno: undefined,
+        port: undefined,
+        syscall: undefined,
+        retryable: true,
+        info: null
+      },
+      ServiceBusError: Waiting for cache refresh timed out TrackingId:aa4d30105d8c472eb56d562c5e319e0f_G0, SystemTracker:gateway1, Timestamp:2026-12-01T00:38:04
+        address: undefined,
+        code: 'ServiceTimeout',
+        errno: undefined,
+        port: undefined,
+        syscall: undefined,
+        retryable: true,
+        info: null
+      }
+    ]
+  },
+  [errors]: [
+    ServiceBusError: Waiting for cache refresh timed out TrackingId:aa4d30105d8c472eb56d562c5e319e0f_G0, SystemTracker:gateway1, Timestamp:2026-12-01T00:35:04
+      address: undefined,
+      code: 'ServiceTimeout',
+      errno: undefined,
+      port: undefined,
+      syscall: undefined,
+      retryable: true,
+      info: null
+    },
+    ServiceBusError: Waiting for cache refresh timed out TrackingId:aa4d30105d8c472eb56d562c5e319e0f_G0, SystemTracker:gateway1, Timestamp:2026-12-01T00:36:04
+      address: undefined,
+      code: 'ServiceTimeout',
+      errno: undefined,
+      port: undefined,
+      syscall: undefined,
+      retryable: true,
+      info: null
+    },
+    ServiceBusError: Waiting for cache refresh timed out TrackingId:aa4d30105d8c472eb56d562c5e319e0f_G0, SystemTracker:gateway1, Timestamp:2026-12-01T00:37:04
+      address: undefined,
+      code: 'ServiceTimeout',
+      errno: undefined,
+      port: undefined,
+      syscall: undefined,
+      retryable: true,
+      info: null
+    },
+    ServiceBusError: Waiting for cache refresh timed out TrackingId:aa4d30105d8c472eb56d562c5e319e0f_G0, SystemTracker:gateway1, Timestamp:2026-12-01T00:38:04
+      address: undefined,
+      code: 'ServiceTimeout',
+      errno: undefined,
+      port: undefined,
+      syscall: undefined,
+      retryable: true,
+      info: null
+    }
+  ]
+}
+
+Node.js v22.22.1
+== 2026-12-01T00:38:04Z cpu2
