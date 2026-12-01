@@ -11,6 +11,7 @@ import {
   NOTIFICATIONS_INBOUND_QUEUE,
   NOTIFICATIONS_OUTBOUND_QUEUE,
 } from '../../src/platform/servicebus/queues.js';
+import { documentIdFor } from '../../src/modules/documents/service.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { startStubServer, type StubServer } from '../helpers/stub-server.js';
 import { buildTestApp, type TestApp } from '../helpers/test-app.js';
@@ -278,6 +279,30 @@ describe('inbound and outbound processing', () => {
     expect(err).toBeInstanceOf(PermanentError);
     expect(isRetryable(err)).toBe(false);
     expect(material.requests).toEqual([]);
+  });
+
+  // Java saves a new random document id on every attempt, so each retry sends subscribers a new
+  // document id (MS05 review). Here a retry reuses the id: one mapping, the same signed notification.
+  it('reuses the document id when an inbound event is processed again', async () => {
+    await subscribe('abababab-0000-4000-8000-000000000001', 'https://subscriber.example.org/r');
+    const retried = { ...event, eventId: '5ea1c0de-0000-4000-8000-000000000001' };
+    await postNotification(retried);
+    const inbound = t.queue.messages.shift()!;
+    await t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message);
+    const first = t.queue.messages.splice(0);
+    await t.notifications.handleMessage(inbound.queueName, inbound.targetUrl, inbound.message);
+    const second = t.queue.messages.splice(0);
+
+    const documentId = documentIdFor(retried.eventId, MATERIAL_ID);
+    const mappings = await database.db
+      .selectFrom('document_mapping')
+      .select('document_id')
+      .where('document_id', '=', documentId)
+      .execute();
+    expect(mappings).toHaveLength(1);
+    expect(first.length).toBeGreaterThan(0);
+    expect(second.map((m) => [m.targetUrl, m.message])).toEqual(first.map((m) => [m.targetUrl, m.message]));
+    expect(first[0]!.message).toContain(documentId);
   });
 
   it('fails an unknown event type permanently at the inbound stage', async () => {

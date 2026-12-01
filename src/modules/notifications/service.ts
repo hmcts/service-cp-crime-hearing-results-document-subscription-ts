@@ -68,7 +68,7 @@ export class NotificationService {
     if (!custody) throw new PermanentError('defendant.custodyEstablishmentDetails is missing');
     // A 404 here means Material has not got the document yet; the queue retries later.
     const metadata = await this.material.getMetadata(event.materialId);
-    const documentId = await this.documents.saveDocumentMapping(metadata.materialId, event.eventType);
+    const documentId = await this.documents.saveDocumentMapping(event.eventId, metadata.materialId, event.eventType);
 
     const subscribers = await this.db
       .selectFrom('client as c')

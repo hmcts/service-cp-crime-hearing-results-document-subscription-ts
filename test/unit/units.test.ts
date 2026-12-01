@@ -3,6 +3,7 @@ import { buildAuditMessage } from '../../src/platform/audit/audit.js';
 import { isExemptFromValidation } from '../../src/platform/auth/policy.js';
 import { HttpClient, HttpStatusError } from '../../src/platform/http/client.js';
 import { MaterialClient } from '../../src/modules/documents/material-client.js';
+import { documentIdFor } from '../../src/modules/documents/service.js';
 import { isValidSignature, sign } from '../../src/platform/secrets/hmac.js';
 import { fullSecretName } from '../../src/platform/secrets/secret-store.js';
 import { PermanentError } from '../../src/platform/errors.js';
@@ -89,6 +90,24 @@ describe('queue retries', () => {
       }),
     ).rejects.toThrow('boom');
     expect(requeue.queueMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('documentIdFor', () => {
+  const event = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+  const material = '6c198796-08bb-4803-b456-fa0c29ca6021';
+
+  it('gives the same version 5 UUID for the same event and material', () => {
+    const id = documentIdFor(event, material);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(documentIdFor(event, material)).toBe(id);
+  });
+
+  it('gives different ids for a different event or material', () => {
+    const id = documentIdFor(event, material);
+    expect(documentIdFor(material, event)).not.toBe(id);
+    expect(documentIdFor('3fa85f64-5717-4562-b3fc-2c963f66afa7', material)).not.toBe(id);
+    expect(documentIdFor(event, '6c198796-08bb-4803-b456-fa0c29ca6022')).not.toBe(id);
   });
 });
 
