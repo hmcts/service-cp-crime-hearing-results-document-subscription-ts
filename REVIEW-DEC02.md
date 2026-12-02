@@ -168,7 +168,15 @@ Raw output: `parity-results/20261202-review-dec02/`.
 
 ### Hosted CI
 
-Recorded below once the runs finish.
+The workflow now also runs on pushes to `review-dec02`.
+
+| Run | Commit | Event | Jobs |
+|---|---|---|---|
+| 46883053174, 46883077231 | f68b875 | push; workflow_dispatch | build ✔, service-bus-smoke ✔, service-bus ✔ (dispatch), **image ✘**: Trivy found 7 fixable high Alpine advisories in the base image (busybox, OpenSSL) published since 1 December. A real failure, not a flake; fixed in 791589a |
+| 46884216561 | 791589a | push | build ✔ (336 passed, the 6 Service Bus tests skipped as designed in this job), image ✔ (build, `smoke-image.sh`, Trivy clean), service-bus-smoke ✔ (6 passed), service-bus not run (push) |
+| **46884237634** | **791589a** | **workflow_dispatch** | **all four jobs green**: build ✔ (runtime and full `npm audit` 0), image ✔ (Trivy clean), service-bus-smoke ✔ (6 passed), service-bus ✔ (**342 passed, nothing skipped; 93.54 / 89.14 / 93.51 / 95.34 %**, the same as the local run) |
+
+791589a is the last commit that changes code, the image or tests; later commits change documents only.
 
 ## Labels in older documents
 
