@@ -3,10 +3,12 @@ import { sign } from '../../src/platform/secrets/hmac.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { buildTestApp, type TestApp } from '../helpers/test-app.js';
 import { silentLogger } from '../helpers/logging.js';
+import { unverifiedToken } from '../helpers/tokens.js';
 import { DocumentService } from '../../src/modules/documents/service.js';
 import { MaterialClient } from '../../src/modules/documents/material-client.js';
 import { HttpClient } from '../../src/platform/http/client.js';
 
+const CLIENT = '33333333-3333-3333-3333-333333333333';
 let database: TestDatabase;
 let t: TestApp;
 
@@ -29,15 +31,21 @@ describe('mock callback (DEVELOPER, DEV and SIT only)', () => {
     });
 
   it('accepts a correctly signed body, verbatim, and lists what it received', async () => {
-    const secret = Buffer.from('a-test-secret');
-    await t.secrets.setSecret('kid-v1-a', secret.toString('base64'));
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/client-subscriptions',
+      headers: { authorization: `Bearer ${unverifiedToken({ azp: CLIENT })}`, 'content-type': 'application/json' },
+      payload: { notificationEndpoint: { callbackUrl: 'https://client.example.org/cb' }, eventTypes: ['WEE_Remand'] },
+    });
+    const { hmac } = created.json<{ hmac: { keyId: string; secret: string } }>();
+    const secret = Buffer.from(hmac.secret, 'base64');
     const body = '{"eventType":"WEE_Remand", "spacing":"kept"}';
-    const ok = await post(body, { 'x-key-id': 'kid-v1-a', 'x-signature': sign(secret, body) });
+    const ok = await post(body, { 'x-key-id': hmac.keyId, 'x-signature': sign(secret, body) });
     expect(ok.statusCode).toBe(200);
-    const bad = await post(body, { 'x-key-id': 'kid-v1-a', 'x-signature': sign(secret, `${body} `) });
+    const bad = await post(body, { 'x-key-id': hmac.keyId, 'x-signature': sign(secret, `${body} `) });
     expect(bad.statusCode).toBe(401);
     expect(bad.json()).toEqual({ error: 'unauthorized', message: 'Unknown key or invalid signature' });
-    // The stub keeps one secret per key id.
+    // A key id with no subscription.
     const unknown = await post(body, { 'x-key-id': 'kid-v1-b', 'x-signature': sign(secret, body) });
     expect(unknown.statusCode).toBe(401);
 

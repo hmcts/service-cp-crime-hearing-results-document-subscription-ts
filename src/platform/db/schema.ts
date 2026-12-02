@@ -27,6 +27,8 @@ export interface ClientHmacTable {
   id: Generated<number>;
   subscription_id: string;
   key_id: string;
+  // The secret-store version that is the key's active secret; null for the latest (V1.017).
+  secret_version: string | null;
 }
 
 export interface DocumentMappingTable {

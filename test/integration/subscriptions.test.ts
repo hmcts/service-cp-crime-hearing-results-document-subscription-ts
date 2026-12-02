@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { buildAuditMessage } from '../../src/platform/audit/audit.js';
+import { HmacManager, sign } from '../../src/platform/secrets/hmac.js';
 import { createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { buildTestApp, type TestApp } from '../helpers/test-app.js';
 import { capturingLogger } from '../helpers/logging.js';
@@ -41,7 +42,25 @@ const create = (body: unknown = validRequest, clientId = CLIENT_A) =>
     payload: JSON.stringify(body),
   });
 
+const hmacFor = (app: TestApp) => new HmacManager(app.secrets);
+
 const errorOf = (body: string) => JSON.parse(body) as { error: string; message: string };
+
+// Lets the next transaction run to the end, secret write included, then fails it as a failed COMMIT
+// would: the rows are rolled back after the secret is in the vault.
+const failNextCommit = () => {
+  const transaction = database.db.transaction.bind(database.db);
+  return vi.spyOn(database.db, 'transaction').mockImplementationOnce(() => {
+    const builder = transaction();
+    return {
+      execute: (fn: Parameters<typeof builder.execute>[0]) =>
+        builder.execute(async (tx) => {
+          await fn(tx);
+          throw new Error('could not commit');
+        }),
+    } as unknown as ReturnType<typeof transaction>;
+  });
+};
 
 describe('GET /event-types', () => {
   it('lists the 41 seeded event types in id order, fields in schema order', async () => {
@@ -180,21 +199,6 @@ describe('POST /client-subscriptions', () => {
     });
     afterAll(() => logged.close());
 
-    // Lets the create's transaction run to the end, secret write included, then fails it as a
-    // failed COMMIT would: the rows are rolled back after the secret is in the vault.
-    const failNextCommit = () => {
-      const transaction = database.db.transaction.bind(database.db);
-      return vi.spyOn(database.db, 'transaction').mockImplementationOnce(() => {
-        const builder = transaction();
-        return {
-          execute: (fn: Parameters<typeof builder.execute>[0]) =>
-            builder.execute(async (tx) => {
-              await fn(tx);
-              throw new Error('could not commit');
-            }),
-        } as unknown as ReturnType<typeof transaction>;
-      });
-    };
     const postCreate = () =>
       logged.app.inject({
         method: 'POST',
@@ -477,6 +481,269 @@ describe('POST /client-subscriptions/{id}/secret/rotate', () => {
     const missing = await t.app.inject({ method: 'POST', url, headers, payload: {} });
     expect(missing.statusCode).toBe(400);
     expect(errorOf(missing.body).message).toBe("body must have required property 'keyId'");
+  });
+});
+
+// The secret is versioned: a rotation writes a new version and switches client_hmac.secret_version
+// to it in its transaction, so a rotation that fails before its commit leaves the old secret active
+// (1 December review, high finding).
+describe('secret rotation across the database and the secret store', () => {
+  type Created = { clientSubscriptionId: string; hmac: { keyId: string; secret: string } };
+  const subscribed = async () => (await create()).json<Created>();
+  const rotate = (subscriptionId: string, keyId: string) =>
+    t.app.inject({
+      method: 'POST',
+      url: `/client-subscriptions/${subscriptionId}/secret/rotate`,
+      headers: { authorization: tokenFor(CLIENT_A), 'content-type': 'application/json' },
+      payload: { keyId },
+    });
+  const rows = (subscriptionId: string) =>
+    database.db
+      .selectFrom('client')
+      .innerJoin('client_hmac', 'client_hmac.subscription_id', 'client.subscription_id')
+      .select(['client.updated_at', 'client_hmac.key_id', 'client_hmac.secret_version'])
+      .where('client.subscription_id', '=', subscriptionId)
+      .executeTakeFirstOrThrow();
+  // What a subscriber holding this secret sees: the mock callback verifies with the active secret.
+  const verifies = async (keyId: string, secret: string) => {
+    const body = '{"eventType":"WEE_Remand"}';
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/mock-callback',
+      headers: {
+        'content-type': 'application/json',
+        'x-key-id': keyId,
+        'x-signature': sign(Buffer.from(secret, 'base64'), body),
+      },
+      payload: body,
+    });
+    return res.statusCode === 200;
+  };
+  const signsWith = async (keyId: string, version: string | null, secret: string) =>
+    (await hmacFor(t).calculateSignature(keyId, version, 'payload')) === sign(Buffer.from(secret, 'base64'), 'payload');
+
+  it('signs with the version the database names, and retires the replaced one after the commit', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    const before = await rows(clientSubscriptionId);
+    expect(before.secret_version).toMatch(/^[0-9a-f]{32}$/);
+    const res = await rotate(clientSubscriptionId, hmac.keyId);
+    expect(res.statusCode).toBe(200);
+    const { secret } = res.json<{ secret: string }>();
+    const after = await rows(clientSubscriptionId);
+    expect(after.secret_version).not.toBe(before.secret_version);
+    expect(await signsWith(hmac.keyId, after.secret_version, secret)).toBe(true);
+    expect(await verifies(hmac.keyId, secret)).toBe(true);
+    expect(await verifies(hmac.keyId, hmac.secret)).toBe(false);
+    // The old version is retired: only the new one can be read.
+    expect(await t.secrets.getSecret(hmac.keyId, before.secret_version!)).toBeUndefined();
+    expect(t.secrets.versionCount(hmac.keyId)).toBe(1);
+  });
+
+  it('keeps the old secret when the transaction fails after the new secret is written (late-failure probe)', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    const before = await rows(clientSubscriptionId);
+    const setSecret = vi.spyOn(t.secrets, 'setSecret');
+    failNextCommit();
+    try {
+      const res = await rotate(clientSubscriptionId, hmac.keyId);
+      expect(res.statusCode).toBe(500);
+      expect(errorOf(res.body)).toEqual({ error: 'internal_error', message: 'Internal server error' });
+      // The new secret was written before the failure...
+      expect(setSecret).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    // ...but the database is unchanged, the stored active secret is the old one, and the client's
+    // old secret still verifies. The unused version was retired.
+    expect(await rows(clientSubscriptionId)).toEqual(before);
+    expect(await t.subscriptions.activeSecret(hmac.keyId)).toBe(hmac.secret);
+    expect(await verifies(hmac.keyId, hmac.secret)).toBe(true);
+    expect(t.secrets.versionCount(hmac.keyId)).toBe(1);
+    expect(
+      t.audit.messages.map((m) => (m as { content: { responseStatus: number | null } }).content.responseStatus),
+    ).toEqual([null, 201, null, 500]);
+  });
+
+  it('succeeds on a retry after a failed rotation', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    failNextCommit();
+    try {
+      expect((await rotate(clientSubscriptionId, hmac.keyId)).statusCode).toBe(500);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    const retry = await rotate(clientSubscriptionId, hmac.keyId);
+    expect(retry.statusCode).toBe(200);
+    const { keyId, secret } = retry.json<{ keyId: string; secret: string }>();
+    expect(keyId).toBe(hmac.keyId);
+    expect(await verifies(keyId, secret)).toBe(true);
+    expect(await verifies(keyId, hmac.secret)).toBe(false);
+    expect(t.secrets.versionCount(keyId)).toBe(1);
+  });
+
+  it('writes nothing when the secret store refuses the new secret', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    const before = await rows(clientSubscriptionId);
+    vi.spyOn(t.secrets, 'setSecret').mockRejectedValueOnce(new Error('vault unavailable'));
+    const disable = vi.spyOn(t.secrets, 'disableSecretVersion');
+    try {
+      expect((await rotate(clientSubscriptionId, hmac.keyId)).statusCode).toBe(500);
+      expect(disable).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(await rows(clientSubscriptionId)).toEqual(before);
+    expect(await verifies(hmac.keyId, hmac.secret)).toBe(true);
+  });
+
+  // The COMMIT reached the database but its acknowledgement did not reach the service: the client
+  // gets a 500, the new version is active, and it must not be retired. The client retries.
+  it('keeps the new version when the commit succeeded but was reported as failed', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    const transaction = database.db.transaction.bind(database.db);
+    vi.spyOn(database.db, 'transaction').mockImplementationOnce(() => {
+      const builder = transaction();
+      return {
+        execute: async (fn: Parameters<typeof builder.execute>[0]) => {
+          await builder.execute(fn);
+          throw new Error('connection lost after COMMIT');
+        },
+      } as unknown as ReturnType<typeof transaction>;
+    });
+    const disable = vi.spyOn(t.secrets, 'disableSecretVersion');
+    try {
+      expect((await rotate(clientSubscriptionId, hmac.keyId)).statusCode).toBe(500);
+      expect(disable).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    const { secret_version } = await rows(clientSubscriptionId);
+    expect(await t.secrets.getSecret(hmac.keyId, secret_version!)).toBeDefined();
+    expect(await verifies(hmac.keyId, hmac.secret)).toBe(false);
+    const retry = await rotate(clientSubscriptionId, hmac.keyId);
+    expect(retry.statusCode).toBe(200);
+    expect(await verifies(hmac.keyId, retry.json<{ secret: string }>().secret)).toBe(true);
+  });
+
+  it('still answers 200 when the replaced version cannot be retired', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    vi.spyOn(t.secrets, 'disableSecretVersion').mockRejectedValueOnce(new Error('vault unavailable'));
+    try {
+      const res = await rotate(clientSubscriptionId, hmac.keyId);
+      expect(res.statusCode).toBe(200);
+      expect(await verifies(hmac.keyId, res.json<{ secret: string }>().secret)).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    // Left behind, never read.
+    expect(t.secrets.versionCount(hmac.keyId)).toBe(2);
+  });
+
+  it('serialises two concurrent rotations on the row lock; the later one is active', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    const steps: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const first = t.subscriptions.rotateSubscriptionSecret(CLIENT_A, clientSubscriptionId, hmac.keyId, async () => {
+      steps.push('first');
+      await held;
+    });
+    await vi.waitFor(() => expect(steps).toEqual(['first']));
+    const second = t.subscriptions.rotateSubscriptionSecret(CLIENT_A, clientSubscriptionId, hmac.keyId, () => {
+      steps.push('second');
+      return Promise.resolve();
+    });
+    // The second waits on the lock the first holds until it commits.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(steps).toEqual(['first']);
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(steps).toEqual(['first', 'second']);
+    expect(a.secret).not.toBe(b.secret);
+    expect(await t.subscriptions.activeSecret(hmac.keyId)).toBe(b.secret);
+    expect(await verifies(hmac.keyId, a.secret)).toBe(false);
+    // The original and the first rotation's versions are both retired.
+    expect(t.secrets.versionCount(hmac.keyId)).toBe(1);
+  });
+
+  it('answers both of two concurrent rotation requests, leaving one of their secrets active', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    const responses = await Promise.all([
+      rotate(clientSubscriptionId, hmac.keyId),
+      rotate(clientSubscriptionId, hmac.keyId),
+    ]);
+    expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);
+    const secrets = responses.map((r) => r.json<{ secret: string }>().secret);
+    const active = await t.subscriptions.activeSecret(hmac.keyId);
+    expect(secrets).toContain(active);
+    expect(t.secrets.versionCount(hmac.keyId)).toBe(1);
+  });
+
+  it('answers 404 to a rotation that waited for a delete of the subscription', async () => {
+    const { clientSubscriptionId, hmac } = await subscribed();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let deleting = false;
+    const deletion = t.subscriptions.deleteClientSubscription(CLIENT_A, clientSubscriptionId, async () => {
+      deleting = true;
+      await held;
+    });
+    await vi.waitFor(() => expect(deleting).toBe(true));
+    const setSecret = vi.spyOn(t.secrets, 'setSecret');
+    try {
+      const rotation = t.subscriptions.rotateSubscriptionSecret(CLIENT_A, clientSubscriptionId, hmac.keyId);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      release();
+      await deletion;
+      await expect(rotation).rejects.toThrow('keyId does not match the key of this subscription');
+      expect(setSecret).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  // A row written before V1.017, or by the Java service, has no version: its latest version is used.
+  describe('a key with no recorded version', () => {
+    const legacy = async () => {
+      const created = await subscribed();
+      await database.db
+        .updateTable('client_hmac')
+        .set({ secret_version: null })
+        .where('subscription_id', '=', created.clientSubscriptionId)
+        .execute();
+      return created;
+    };
+
+    it('signs with the latest version', async () => {
+      const { hmac } = await legacy();
+      expect(await signsWith(hmac.keyId, null, hmac.secret)).toBe(true);
+      expect(await verifies(hmac.keyId, hmac.secret)).toBe(true);
+    });
+
+    it('records the current version before rotating, so a late failure still keeps the old secret', async () => {
+      const { clientSubscriptionId, hmac } = await legacy();
+      const original = await t.secrets.latestVersion(hmac.keyId);
+      failNextCommit();
+      try {
+        expect((await rotate(clientSubscriptionId, hmac.keyId)).statusCode).toBe(500);
+      } finally {
+        vi.restoreAllMocks();
+      }
+      expect((await rows(clientSubscriptionId)).secret_version).toBe(original);
+      expect(await verifies(hmac.keyId, hmac.secret)).toBe(true);
+
+      const retry = await rotate(clientSubscriptionId, hmac.keyId);
+      expect(retry.statusCode).toBe(200);
+      expect(await verifies(hmac.keyId, retry.json<{ secret: string }>().secret)).toBe(true);
+      expect(t.secrets.versionCount(hmac.keyId)).toBe(1);
+    });
+
+    it('fails the rotation, changing nothing, when the secret store has no secret for the key', async () => {
+      const { clientSubscriptionId, hmac } = await legacy();
+      await t.secrets.deleteSecret(hmac.keyId);
+      expect((await rotate(clientSubscriptionId, hmac.keyId)).statusCode).toBe(500);
+      expect((await rows(clientSubscriptionId)).secret_version).toBeNull();
+    });
   });
 });
 

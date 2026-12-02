@@ -155,7 +155,6 @@ export function bootstrap(config: Config, logger: Logger): Service {
     tokenValidator: new EntraTokenValidator(config.auth, jwks),
     audit,
     health: async () => (await pool.query('SELECT 1'), true),
-    secrets,
     subscriptions,
     eventTypes,
     documents,

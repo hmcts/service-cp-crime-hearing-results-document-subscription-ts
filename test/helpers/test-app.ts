@@ -118,7 +118,6 @@ export async function buildTestApp(database: TestDatabase, options: TestAppOptio
     tokenValidator: new EntraTokenValidator(config.auth, new JwksCache(config.auth.jwksUri, 600_000, named('auth'))),
     audit: options.audit === false || !config.audit.enabled ? undefined : audit,
     health: async () => (await database.pool.query('SELECT 1'), true),
-    secrets,
     subscriptions,
     eventTypes: new EventTypeService(database.db),
     documents,

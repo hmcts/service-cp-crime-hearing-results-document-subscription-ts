@@ -341,13 +341,13 @@ describe('signing for several subscribers', () => {
     let active = 0;
     let maxActive = 0;
     let failKey: string | undefined;
-    const spy = vi.spyOn(t.secrets, 'getSecret').mockImplementation(async (name) => {
+    const spy = vi.spyOn(t.secrets, 'getSecret').mockImplementation(async (name, version) => {
       active++;
       maxActive = Math.max(maxActive, active);
       await new Promise((resolve) => setTimeout(resolve, 20));
       active--;
       if (name === failKey) throw new Error('vault unavailable');
-      return getSecret(name);
+      return getSecret(name, version);
     });
     const runInbound = async () => {
       t.queue.messages.length = 0;

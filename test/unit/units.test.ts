@@ -8,7 +8,7 @@ import { ERROR_BODY_LIMIT, HttpClient, HttpStatusError, readErrorBody } from '..
 import { MaterialClient } from '../../src/modules/documents/material-client.js';
 import { documentIdFor } from '../../src/modules/documents/service.js';
 import { isValidSignature, sign } from '../../src/platform/secrets/hmac.js';
-import { fullSecretName } from '../../src/platform/secrets/secret-store.js';
+import { fullSecretName, KeyVaultSecretStore, StubSecretStore } from '../../src/platform/secrets/secret-store.js';
 import { PermanentError } from '../../src/platform/errors.js';
 import {
   isRetryable,
@@ -31,6 +31,71 @@ describe('HMAC', () => {
   it('names Key Vault secrets hrds-<keyId>-hmac and rejects other characters', () => {
     expect(fullSecretName('kid-v1-abc')).toBe('hrds-kid-v1-abc-hmac');
     expect(() => fullSecretName('kid/../x')).toThrow();
+  });
+});
+
+describe('versioned secrets', () => {
+  // The Key Vault adapter against a stand-in for SecretClient: no vault is reachable from the tests.
+  function keyVaultStore() {
+    const store = new KeyVaultSecretStore({ enabled: true, uri: 'https://vault.example.org', clientId: 'client' });
+    const notFound = Object.assign(new Error('SecretNotFound'), { statusCode: 404 });
+    const client = {
+      getSecret: vi.fn((name: string, options: { version?: string }) =>
+        name === 'hrds-missing-hmac'
+          ? Promise.reject(notFound)
+          : Promise.resolve({ name, value: `value-${options.version ?? 'latest'}`, properties: { version: 'v9' } }),
+      ),
+      setSecret: vi.fn((name: string) => Promise.resolve({ name, properties: { version: 'v10' } })),
+      updateSecretProperties: vi.fn(() => Promise.resolve({})),
+    };
+    (store as unknown as { client: typeof client }).client = client;
+    return { store, client };
+  }
+
+  it('Key Vault: writes a new version and reads, finds and disables versions by id', async () => {
+    const { store, client } = keyVaultStore();
+    expect(await store.setSecret('kid-v1-a', 's')).toBe('v10');
+    expect(client.setSecret).toHaveBeenCalledWith('hrds-kid-v1-a-hmac', 's');
+    expect(await store.getSecret('kid-v1-a', 'v3')).toBe('value-v3');
+    expect(client.getSecret).toHaveBeenLastCalledWith('hrds-kid-v1-a-hmac', { version: 'v3' });
+    expect(await store.getSecret('kid-v1-a')).toBe('value-latest');
+    expect(await store.latestVersion('kid-v1-a')).toBe('v9');
+    expect(await store.getSecret('missing')).toBeUndefined();
+    expect(await store.latestVersion('missing')).toBeUndefined();
+    await store.disableSecretVersion('kid-v1-a', 'v3');
+    expect(client.updateSecretProperties).toHaveBeenCalledWith('hrds-kid-v1-a-hmac', 'v3', { enabled: false });
+  });
+
+  it('Key Vault: fails a write that returns no version, and passes on errors other than 404', async () => {
+    const { store, client } = keyVaultStore();
+    client.setSecret.mockResolvedValueOnce({ name: 'hrds-kid-v1-a-hmac', properties: { version: undefined } } as never);
+    await expect(store.setSecret('kid-v1-a', 's')).rejects.toThrow('Key Vault returned no version');
+    client.getSecret.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { statusCode: 403 }));
+    await expect(store.getSecret('kid-v1-a', 'v1')).rejects.toThrow('Forbidden');
+  });
+
+  it('stub: keeps every version until it is retired; the latest is the newest still kept', async () => {
+    const store = new StubSecretStore(silentLogger());
+    const v1 = await store.setSecret('k', 'one');
+    const v2 = await store.setSecret('k', 'two');
+    expect(v1).not.toBe(v2);
+    expect([await store.getSecret('k', v1), await store.getSecret('k'), await store.latestVersion('k')]).toEqual([
+      'one',
+      'two',
+      v2,
+    ]);
+    await store.disableSecretVersion('k', v2);
+    expect([await store.getSecret('k', v2), await store.getSecret('k'), store.versionCount('k')]).toEqual([
+      undefined,
+      'one',
+      1,
+    ]);
+    await store.deleteSecret('k');
+    expect([await store.getSecret('k'), await store.latestVersion('k'), store.versionCount('k')]).toEqual([
+      undefined,
+      undefined,
+      0,
+    ]);
   });
 });
 

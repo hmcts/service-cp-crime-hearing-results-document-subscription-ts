@@ -6,7 +6,7 @@ import { compareVersions, flywayChecksum, loadMigrations, migrate } from '../../
 import { createBareDatabase, createTestDatabase, type TestDatabase } from '../helpers/db.js';
 import { capturingLogger, silentLogger } from '../helpers/logging.js';
 
-// flyway_schema_history.checksum as written by the Java service's Flyway for each script.
+// flyway_schema_history.checksum as written by the Java service's Flyway for each script (1.001-1.016).
 const FLYWAY_CHECKSUMS: Record<string, number> = {
   '1.001': 778021759,
   '1.002': -1571664313,
@@ -24,6 +24,9 @@ const FLYWAY_CHECKSUMS: Record<string, number> = {
   '1.014': -1169653709,
   '1.015': 1325181733,
   '1.016': -619544841,
+  // This port's own migration (client_hmac.secret_version); the Java service does not have it, so this
+  // value is this implementation's, computed the same way.
+  '1.017': -94757842,
 };
 
 describe('Flyway compatibility', () => {
@@ -62,7 +65,7 @@ describe('migrate', () => {
     const { rows } = await database.pool.query<{ version: string; checksum: number; type: string; success: boolean }>(
       'SELECT version, checksum, type, success FROM flyway_schema_history ORDER BY installed_rank',
     );
-    expect(rows).toHaveLength(16);
+    expect(rows).toHaveLength(17);
     expect(rows.every((row) => row.type === 'SQL' && row.success)).toBe(true);
     expect(rows[4]!.checksum).toBe(FLYWAY_CHECKSUMS['1.005']);
     expect(await migrate(database.pool, 'db/migration', silentLogger())).toBe(0);
@@ -100,11 +103,11 @@ describe('migrate like Flyway', () => {
 
   it('baselines a schema that has objects but no history, then applies every migration', async () => {
     await database.pool.query('CREATE TABLE unrelated (id int)');
-    expect(await migrate(database.pool, 'db/migration', silentLogger())).toBe(16);
+    expect(await migrate(database.pool, 'db/migration', silentLogger())).toBe(17);
     const rows = await history();
     expect(rows[0]).toEqual({ installed_rank: 1, version: '1', type: 'BASELINE' });
     expect(rows[1]).toEqual({ installed_rank: 2, version: '1.001', type: 'SQL' });
-    expect(rows).toHaveLength(17);
+    expect(rows).toHaveLength(18);
   });
 
   it('does not baseline a schema whose only objects belong to an extension', async () => {

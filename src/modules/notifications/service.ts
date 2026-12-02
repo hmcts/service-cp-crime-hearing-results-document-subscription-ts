@@ -75,7 +75,7 @@ export class NotificationService {
       .innerJoin('client_events as ce', 'ce.subscription_id', 'c.subscription_id')
       .innerJoin('event_type as et', 'et.id', 'ce.event_type_id')
       .leftJoin('client_hmac as ch', 'ch.subscription_id', 'c.subscription_id')
-      .select(['c.subscription_id', 'c.callback_url', 'ch.key_id'])
+      .select(['c.subscription_id', 'c.callback_url', 'ch.key_id', 'ch.secret_version'])
       .where('et.event_name', '=', event.eventType)
       .execute();
     const payload: EventNotificationPayload = {
@@ -92,7 +92,9 @@ export class NotificationService {
     // The secrets are fetched from Key Vault together; the messages are then queued in subscriber
     // order, so a failure stops at the same subscriber as before, after queueing the ones before it.
     const signatures = subscribers.map((subscriber) =>
-      subscriber.key_id ? this.hmac.calculateSignature(subscriber.key_id, payloadJson) : undefined,
+      subscriber.key_id
+        ? this.hmac.calculateSignature(subscriber.key_id, subscriber.secret_version, payloadJson)
+        : undefined,
     );
     for (const signature of signatures) signature?.catch(() => undefined);
 

@@ -20,7 +20,6 @@ import { AJV_OPTIONS } from './platform/http/schemas.js';
 import { registerTracing } from './platform/http/tracing.js';
 import type { Logger } from './platform/logging.js';
 import type { Metrics } from './platform/metrics.js';
-import type { SecretStore } from './platform/secrets/secret-store.js';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -47,7 +46,6 @@ export interface AppDependencies {
   tokenValidator: EntraTokenValidator;
   audit: AuditSender | undefined;
   health: HealthCheck;
-  secrets: SecretStore;
   subscriptions: SubscriptionService;
   eventTypes: EventTypeService;
   documents: DocumentService;
@@ -80,6 +78,6 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   subscriptionRoutes(app, deps.subscriptions, deps.eventTypes);
   notificationRoutes(app, config, deps.notifications, deps.eventTypes, logger);
   documentRoutes(app, deps.documents, deps.subscriptions, logger);
-  if (config.mockCallbackEnabled) void app.register(mockCallbackRoutes(deps.secrets, logger));
+  if (config.mockCallbackEnabled) void app.register(mockCallbackRoutes(deps.subscriptions, logger));
   return app;
 }

@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from '../../platform/db/database.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, property } from '../../platform/errors.js';
 import type { Logger } from '../../platform/logging.js';
-import type { HmacManager } from '../../platform/secrets/hmac.js';
+import type { HmacManager, SecretVersion } from '../../platform/secrets/hmac.js';
 import type { ClientSubscription, ClientSubscriptionRequest, HmacCredentials } from './schemas.js';
 
 // A subscription is one row in client (one per calling client), its event types in client_events
-// and its HMAC key id in client_hmac.
+// and its HMAC key id, with the secret-store version that is the key's active secret, in client_hmac.
+
+// How long a rotation waits, after it has answered for the database, to retire a secret version it
+// no longer needs. Retiring is best effort: a version left behind is never read.
+const RETIRE_TIMEOUT_MS = 5_000;
 
 interface ClientRow {
   client_id: string;
@@ -55,17 +59,17 @@ export class SubscriptionService {
           .insertInto('client_events')
           .values(eventTypeIds.map((id) => ({ subscription_id: client.subscription_id, event_type_id: id })))
           .execute();
-        await tx
-          .insertInto('client_hmac')
-          .values({ subscription_id: client.subscription_id, key_id: keyPair.keyId })
-          .execute();
         // Then the audit message, so that a failed one writes no secret.
         await beforeCommit();
         // The secret is written once the rows are in place and before they commit: a create that
         // loses a race for the client id fails at the insert above and never writes a secret, and a
         // failed write rolls the rows back.
-        await this.hmac.storeKey(keyPair);
+        const secretVersion = await this.hmac.storeKey(keyPair);
         secretStored = true;
+        await tx
+          .insertInto('client_hmac')
+          .values({ subscription_id: client.subscription_id, key_id: keyPair.keyId, secret_version: secretVersion })
+          .execute();
       });
     } catch (err) {
       // The secret was written but the rows were not committed: remove it so that no secret is left
@@ -147,6 +151,16 @@ export class SubscriptionService {
     this.log.info({ event: 'client_subscription.deleted', subscriptionId });
   }
 
+  // Issues a new secret for the key; the key id stays the same. The new secret is written to the
+  // secret store as a new version, and client_hmac.secret_version is switched to it in the same
+  // transaction as the rest of the write. Signing reads the version client_hmac names, so until the
+  // commit the previous secret is still the active one, and a rotation that fails at any point
+  // (audit, secret store, database, commit) leaves it active: the client keeps a working secret and
+  // can simply retry. Only once the switch has committed is the previous version retired.
+  //
+  // Two rotations of one subscription are serialised by the row lock on client_hmac: the second
+  // waits for the first to commit, then rotates again. Both succeed and the later secret is the
+  // active one, as two sequential rotations would leave it.
   async rotateSubscriptionSecret(
     clientId: string,
     subscriptionId: string,
@@ -154,22 +168,54 @@ export class SubscriptionService {
     beforeCommit = NOTHING_BEFORE_COMMIT,
   ): Promise<HmacCredentials> {
     await this.fetchClient(clientId, subscriptionId);
-    const existing = await this.db
-      .selectFrom('client_hmac')
-      .select('key_id')
-      .where('subscription_id', '=', subscriptionId)
-      .executeTakeFirst();
-    if (existing?.key_id !== keyId) throw new NotFoundError('keyId does not match the key of this subscription');
+    const current = await this.findKey(subscriptionId);
+    if (current?.key_id !== keyId) throw keyMismatch();
+    if (current.secret_version === null) await this.recordLatestVersion(subscriptionId, keyId);
 
-    // The secret is replaced last, after the audit message, so that a failed message leaves the old
-    // secret in place. (Java replaces the secret first and then updates the row.)
-    const secret = await this.db.transaction().execute(async (tx) => {
-      await tx.updateTable('client').set({ updated_at: new Date() }).where('client_id', '=', clientId).execute();
-      await beforeCommit();
-      return this.hmac.rotateSecret(keyId);
-    });
+    let written: string | undefined;
+    let rotation: { secret: string; previous: string };
+    try {
+      rotation = await this.db.transaction().execute(async (tx) => {
+        const locked = await tx
+          .selectFrom('client_hmac')
+          .select(['key_id', 'secret_version'])
+          .where('subscription_id', '=', subscriptionId)
+          .forUpdate()
+          .executeTakeFirst();
+        // Deleted while this request waited for the lock.
+        if (locked?.key_id !== keyId) throw keyMismatch();
+        // Recorded above, or by the rotation this one waited for.
+        const previous = locked.secret_version;
+        if (previous === null) throw new Error(`No secret version recorded for key ${keyId}`);
+        await tx.updateTable('client').set({ updated_at: new Date() }).where('client_id', '=', clientId).execute();
+        // The audit message before the secret, so that a failed one writes nothing.
+        await beforeCommit();
+        const next = await this.hmac.newSecretVersion(keyId);
+        written = next.version;
+        await tx
+          .updateTable('client_hmac')
+          .set({ secret_version: next.version })
+          .where('subscription_id', '=', subscriptionId)
+          .execute();
+        return { secret: next.secret, previous };
+      });
+    } catch (err) {
+      if (written !== undefined) await this.retireUnusedVersion(subscriptionId, keyId, written);
+      throw err;
+    }
+    await this.retire(keyId, rotation.previous, 'replaced');
     this.log.info({ event: 'client_subscription.secret_rotated', subscriptionId, keyId });
-    return { keyId, secret };
+    return { keyId, secret: rotation.secret };
+  }
+
+  // The active secret of a key, by the version client_hmac records; undefined for an unknown key.
+  async activeSecret(keyId: string): Promise<string | undefined> {
+    const row = await this.db
+      .selectFrom('client_hmac')
+      .select('secret_version')
+      .where('key_id', '=', keyId)
+      .executeTakeFirst();
+    return row && this.hmac.activeSecret(keyId, row.secret_version);
   }
 
   // 403 unless the subscription belongs to the caller (document download).
@@ -201,6 +247,54 @@ export class SubscriptionService {
     const unknown = requested.filter((name) => !foundNames.has(name)).sort();
     if (unknown.length > 0) throw new BadRequestError(`Unknown event types: ${unknown.join(', ')}`);
     return found.map((row) => row.id);
+  }
+
+  private findKey(subscriptionId: string): Promise<{ key_id: string; secret_version: SecretVersion } | undefined> {
+    return this.db
+      .selectFrom('client_hmac')
+      .select(['key_id', 'secret_version'])
+      .where('subscription_id', '=', subscriptionId)
+      .executeTakeFirst();
+  }
+
+  // A key written before client_hmac.secret_version existed, or by the Java service, signs with its
+  // latest version. Before a rotation writes a newer one, that version is recorded (and committed),
+  // so that the rotation's new version is never used unless its own transaction commits. Two
+  // rotations doing this at once record the same version; only the first update applies.
+  private async recordLatestVersion(subscriptionId: string, keyId: string): Promise<void> {
+    const latest = await this.hmac.latestVersion(keyId);
+    if (latest === undefined) throw new Error(`No secret stored for key ${keyId}`);
+    await this.db
+      .updateTable('client_hmac')
+      .set({ secret_version: latest })
+      .where('subscription_id', '=', subscriptionId)
+      .where('secret_version', 'is', null)
+      .execute();
+    this.log.info({ event: 'client_subscription.secret_version_recorded', subscriptionId, keyId });
+  }
+
+  // A rotation failed after writing its version. If the database does not name that version (the
+  // usual case: the transaction rolled back), it is retired; if the commit in fact succeeded and only
+  // its acknowledgement was lost, the version is active and is kept. When the database cannot be
+  // read, nothing is retired.
+  private async retireUnusedVersion(subscriptionId: string, keyId: string, version: string): Promise<void> {
+    try {
+      if ((await this.findKey(subscriptionId))?.secret_version === version) return;
+    } catch (err) {
+      this.log.warn({ event: 'client_subscription.secret_version_retire_skipped', keyId, version, err });
+      return;
+    }
+    await this.retire(keyId, version, 'rolled_back');
+  }
+
+  // Best effort and bounded: a version left behind is never read, so a failure is only logged.
+  private async retire(keyId: string, version: string, reason: 'replaced' | 'rolled_back'): Promise<void> {
+    try {
+      await withTimeout(this.hmac.retireVersion(keyId, version), RETIRE_TIMEOUT_MS);
+      this.log.info({ event: 'client_subscription.secret_version_retired', keyId, version, reason });
+    } catch (err) {
+      this.log.warn({ event: 'client_subscription.secret_version_retire_failed', keyId, version, reason, err });
+    }
   }
 
   // Best effort: a failure here is logged and does not replace the error that caused it.
@@ -236,6 +330,18 @@ export class SubscriptionService {
   private findClientByClientId(clientId: string): Promise<ClientRow | undefined> {
     return this.db.selectFrom('client').selectAll().where('client_id', '=', clientId).executeTakeFirst();
   }
+}
+
+function keyMismatch(): NotFoundError {
+  return new NotFoundError('keyId does not match the key of this subscription');
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 // Postgres unique_violation (23505) on the named constraint.

@@ -2,14 +2,18 @@ import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance, FastifyPluginCallback } from 'fastify';
 import { componentLogger, type Logger } from '../../platform/logging.js';
 import { isValidSignature } from '../../platform/secrets/hmac.js';
-import type { SecretStore } from '../../platform/secrets/secret-store.js';
 import { MockCallbackHeaders } from './schemas.js';
 
 const INVALID_SIGNATURE = { error: 'unauthorized', message: 'Unknown key or invalid signature' };
 
 // A subscriber endpoint for DEVELOPER, DEV and SIT that checks the HMAC signature and keeps what it
-// received, so that an end-to-end run can be checked without a real client.
-export function mockCallbackRoutes(secrets: SecretStore, logger: Logger): FastifyPluginCallback {
+// received, so that an end-to-end run can be checked without a real client. It verifies with the key's
+// active secret, the one the subscription service last returned to the client.
+export interface ActiveSecrets {
+  activeSecret(keyId: string): Promise<string | undefined>;
+}
+
+export function mockCallbackRoutes(secrets: ActiveSecrets, logger: Logger): FastifyPluginCallback {
   const log = componentLogger(logger, 'mock_callback');
   const received: string[] = [];
 
@@ -25,7 +29,7 @@ export function mockCallbackRoutes(secrets: SecretStore, logger: Logger): Fastif
       async (request, reply) => {
         const keyId = request.headers['x-key-id'];
         const body = typeof request.body === 'string' ? request.body : '';
-        const encoded = await secrets.getSecret(keyId);
+        const encoded = await secrets.activeSecret(keyId);
         if (
           encoded === undefined ||
           !isValidSignature(Buffer.from(encoded, 'base64'), body, request.headers['x-signature'])
