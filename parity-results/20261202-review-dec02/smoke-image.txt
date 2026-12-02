@@ -1,0 +1,1 @@
+smoke: hrds-ts:review-dec02 healthy; event types, create and read back OK, audited

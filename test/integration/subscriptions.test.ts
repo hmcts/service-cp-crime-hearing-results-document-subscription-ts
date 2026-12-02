@@ -845,7 +845,7 @@ describe('auditing', () => {
 
 // With AUDIT_BLOCK_ON_FAILURE=true a write sends its RESPONSE message inside its transaction, before
 // the commit, so a failed message rolls the write back: a 403 never answers a committed write.
-// Java (and the parity port on main) commit first and then answer 403 (MS05 review, finding F01).
+// Java (and the parity port, branch `parity`) commit first and then answer 403 (MS05 review, finding F01).
 describe('a failed RESPONSE audit message on a write, with AUDIT_BLOCK_ON_FAILURE=true', () => {
   let blocking: TestApp;
   beforeAll(async () => {

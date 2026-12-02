@@ -9,14 +9,19 @@
 > the like-for-like port (`2bdf021`, also tagged `pre-review-main`). Much of the rest of this README
 > describes the parity port; where it names files (`src/validation.ts`, `src/time.ts`, `src/uuid.ts`,
 > `src/http/...`) or Java-identical behaviour, IDIOMATIC.md says what replaced them, and the
-> "Deliberate differences" below are those of `main`.
+> "Deliberate differences" below are those of `main`. The 1 December review's two findings (secret
+> rotation across the database and Key Vault, and the unbounded upstream error body) are fixed on
+> `main` from `review-dec02`: see [REVIEW-DEC02.md](REVIEW-DEC02.md). Older sections and results
+> written before 1 December use `main` for what is now `parity`; they say so where it matters.
 
 A TypeScript port of the Common Platform Java service that lets consumers subscribe to hearing
 result documents (for example prison court registers). It implements the same API contract
 (`api-cp-crime-hearing-results-document-subscription` 2.0.14, in `openapi/`), uses the same
 Postgres schema and Flyway migrations, the same Service Bus queues and message formats, the same
 HMAC-signed callbacks and the same audit messages to Artemis, so either service can take over from
-the other on the same database and queues.
+the other on the same database and queues. (`parity` does exactly that. `main` adds one migration of
+its own, V1.017, a nullable `client_hmac.secret_version` for recoverable secret rotation, which Java
+ignores; REVIEW-DEC02.md, "Side by side with Java", says what that means while both run.)
 
 Node 22, Fastify 5, Kysely + pg, `@azure/service-bus`, `@azure/keyvault-secrets`, jose, rhea, croner,
 prom-client, pino. Tests with Vitest against a real Postgres.
@@ -113,7 +118,9 @@ Two scripts compare the services, both against the local stack and both with tok
 On `code-review` (1 Dec 2026, against `hrds-java:original`) `parity-check.ts` gives 13/56: the 56
 audit messages match and 12 of the 55 requests are identical; the 43 that differ are error bodies,
 3 status codes, field order and 2 headers, all from the 19 Nov review (the MS05 items that show in
-these cases were already changed by it). `main` gave 56/56 in the same session. The queue flow
+these cases were already changed by it). The like-for-like port, now `parity` (then `main`,
+`hrds-ts:latest`), gave 56/56 in the same session. Re-run on 2 Dec for `review-dec02` (now `main`):
+13/56 again, identical to `code-review` (REVIEW-DEC02.md). The queue flow
 matches except for the millisecond `documentGeneratedTimestamp`, `Accept: */*`, and an event sent
 again reusing its document mapping (MS05). Details in [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md)
 and `parity-results/20261201-code-review/`; for `ms05-review` alone (47/56), MS05-REVIEW.md.
@@ -159,6 +166,18 @@ the dashboard mapping):
   message was sent (the secret cannot be stored, the commit fails), a second RESPONSE message
   records the status actually returned. A read is refused with 403 as before. The setting defaults
   to false in both services, and with false nothing changes.
+- Secret rotation is recoverable (1 December review). A rotation writes the new secret as a new
+  Key Vault version and records it in `client_hmac.secret_version` (migration V1.017) in the same
+  transaction; signing reads the recorded version, so a rotation that fails at any point, even
+  after the secret write, leaves the client's old secret active, and a retry works. The replaced
+  version is disabled after the commit. Concurrent rotations of one subscription queue on a row
+  lock; both succeed and the later is active. Java overwrites the secret before its database update,
+  so a later failure leaves the client without the secret callbacks are signed with. Rows with no
+  recorded version (existing data, rows Java writes) use the latest version, as before. Details and
+  the side-by-side caveats in [REVIEW-DEC02.md](REVIEW-DEC02.md).
+- An error response from Material or a subscriber is read only up to its first 2 KiB, for the log;
+  the rest of the stream is cancelled, not buffered (1 December review). Java (RestTemplate's default error
+  handler) reads the whole body into its exception.
 - Java's `CallbackClient` logs the signature and the full notification payload, which contains
   case data (defendant id, case URNs, prison email address), at INFO. The port logs only the callback URL.
 - Callback URLs are sent as stored. Java passes them to `RestTemplate` as URI templates, so an
@@ -288,9 +307,10 @@ kept as [`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch).
 ## Benchmarks and code comparison
 
 See [BENCHMARKS.md](BENCHMARKS.md) and [CODE-COMPARISON.md](CODE-COMPARISON.md). Pod sizing for the
-tested worst case (25 concurrent 10 MiB downloads): for `main` a **100 Mi request and 720 Mi limit**
+tested worst case (25 concurrent 10 MiB downloads): for `parity` (measured at 981da15, when it was
+`main`) a **100 Mi request and 720 Mi limit**
 (768 Mi / 1,344 Mi for Java; about 230 Mi if Material always declares the document's length); the
 128 MiB figure in earlier reports is superseded. `idiomatic` streams chunked documents, which brings
 the worst case to about 166 MiB and the sizing to a **105 Mi request and 230 Mi limit**
-(IDIOMATIC.md). `code-review` has the same download path as `idiomatic` but has not been
-benchmarked yet; BENCHMARKS.md, "Code-review branch", has the commands.
+(IDIOMATIC.md). `main` (the reviewed port, formerly `code-review`) has the same download path as
+`idiomatic` but has not been benchmarked yet; BENCHMARKS.md, "Code-review branch", has the commands.

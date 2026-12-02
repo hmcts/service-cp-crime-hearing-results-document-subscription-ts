@@ -1,0 +1,5 @@
+image sha256:70619bb48c713805a80b5022a190d35e91653f05b2b31ca2c600353d51a9942d
+rotate status=200 v1=8cbf7d41549248398c2138ae40acb69f v2=caa8aa61018c4c3b9eeea5cc45e32315 new-secret-verifies=200 old-secret-verifies=401
+latest migration: 1.017
+{"event":"client_subscription.secret_version_retired","reason":"replaced"}
+{"event":"client_subscription.secret_rotated","reason":null}

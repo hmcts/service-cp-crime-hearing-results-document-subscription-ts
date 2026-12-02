@@ -1,5 +1,8 @@
 # Benchmark results
 
+> **Branch labels.** These results predate 1 December 2026. `main` and `hrds-ts:latest` in them mean the
+> like-for-like port, now the `parity` branch. Today's `main` (the reviewed port) has not been benchmarked.
+
 Raw output of `scripts/benchmark.sh` and `scripts/queue-flow-check.ts`, summarised in
 [BENCHMARKS.md](../BENCHMARKS.md). The 2026-10-27 runs below are on the code of the
 first commit (6741371), on an arm64 Mac: they predate both reviews and the companion review (see

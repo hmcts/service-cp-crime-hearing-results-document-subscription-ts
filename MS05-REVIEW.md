@@ -1,5 +1,9 @@
 # MS05 code review: what was done
 
+> **Branch labels.** Written on 30 November 2026, when `main` was the like-for-like port. Throughout this page
+> `main` means that port at 2bdf021, now the **`parity`** branch (tagged `pre-review-main`). Today's `main` is the
+> reviewed port: [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md) and [REVIEW-DEC02.md](REVIEW-DEC02.md).
+
 Review: `reviews/ms05/MS05-typescript-medium-poc-code-review.md` (23 November 2026), written against
 `2bdf021` (`main`). This branch, `ms05-review`, is `main` with every actionable item applied, so the reports can
 show the port without the review (`main`, the like-for-like parity port, unchanged) and with it (`ms05-review`).

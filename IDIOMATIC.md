@@ -64,6 +64,8 @@ Other systems depend on these, so they are as on `companion-review-fixes`:
   `openapi/`. Only field order changes, which no JSON client sees.
 - **Postgres**: the schema and the 16 Flyway migrations, applied by the same Flyway-compatible
   migrator with the same checksums, so either service still accepts a database the other migrated.
+  (From 2 December `main` adds a 17th, V1.017, `client_hmac.secret_version`, for recoverable secret rotation;
+  Java ignores it. See REVIEW-DEC02.md.)
 - **Service Bus**: the queue names, the envelope (`correlationId`, `failureCount`, `targetUrl`,
   `message`) and the inbound and outbound payloads' fields. Two values differ in form, not meaning:
   the queued `timestamp` and the callback's `documentGeneratedTimestamp` always carry milliseconds

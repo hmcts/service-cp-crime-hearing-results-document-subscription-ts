@@ -1,5 +1,11 @@
 # Java vs TypeScript benchmarks
 
+> **Branch labels.** Every figure on this page was measured before 1 December 2026, when `main` was the
+> like-for-like port. Read `main` and `hrds-ts:latest` here, and in `bench-results/2026-11-*`, as what is now the
+> **`parity`** branch. Today's `main` is the reviewed port (formerly `code-review`, plus the 2 December fixes in
+> [REVIEW-DEC02.md](REVIEW-DEC02.md)) and has **not** been benchmarked; no figure here describes it. `main` in the
+> Java repository (`hrds-java:original`, c8b083f) is unaffected.
+
 ## Current figures: 2026-11-19, Linux
 
 Run with `scripts/benchmark.sh` and `scripts/doc-memory/docmem.py`. Raw results, the exact commands and the load
@@ -21,13 +27,14 @@ record are in [`bench-results/2026-11-19-linux`](bench-results/2026-11-19-linux/
 Java is reported with a 180 s warm-up, because after 30 s its JIT is still compiling. With a 30 s warm-up, each of
 its repetitions was faster than the last.
 
-Sizing from these figures (below): **TS (`main`) 100 Mi request, 720 Mi limit**; Java 768 Mi / 1,344 Mi. This
+Sizing from these figures (below): **TS (`parity`, then `main`) 100 Mi request, 720 Mi limit**; Java 768 Mi / 1,344 Mi. This
 supersedes the 128 MiB statement in earlier reports. `idiomatic`, which streams chunked documents, measured
-105 Mi / 230 Mi (IDIOMATIC.md); `code-review` has the same download path and is not yet measured (below).
+105 Mi / 230 Mi (IDIOMATIC.md); today's `main` (from `code-review`) has the same download path and is not yet
+measured (below).
 
 ### MS05 review branch (`ms05-review`): not yet measured
 
-The figures on this page are for `main` (981da15). `ms05-review` changes the error bodies, the audit order of a
+The figures on this page are for the like-for-like port (981da15, now `parity`). `ms05-review` changes the error bodies, the audit order of a
 blocking write, UUID and timestamp parsing and the inbound document id, none of which the HTTP scenarios or the
 document downloads exercise heavily, but it has not been benchmarked. To measure it with the same harness, in a quiet
 session, build the image and run the same commands with `hrds-ts:ms05` (see
@@ -238,7 +245,7 @@ not include downloads (streamed by the port since the companion review; Java hol
 They compare three images on the same local stack (`stack/up.sh`: Postgres, the Service Bus
 emulator, WireMock for Material and callbacks, Artemis for audit):
 
-- **Java original**: `hrds-java:original`, built from `main` (c8b083f).
+- **Java original**: `hrds-java:original`, built from the Java repository's `main` (c8b083f).
 - **Java fixed**: `hrds-java:fixed`, the same with the pooled-client fixes from branch
   `fix/pooled-clients` ([`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch)):
   `RestTemplate` from `RestTemplateBuilder` with the JDK `HttpClient`, and Service Bus senders

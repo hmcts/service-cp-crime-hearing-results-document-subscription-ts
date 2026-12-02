@@ -1,0 +1,9 @@
+MATCH   run 1
+MATCH   run 2
+MATCH   run 3
+MATCH   run 4
+MATCH   run 5
+
+5/5 runs match
+latency POST -> last callback, median: java 79 ms, ts 81 ms
+java runs: 268, 59, 79, 59, 83 ms; ts runs: 297, 75, 81, 65, 100 ms

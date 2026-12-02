@@ -1,0 +1,192 @@
+OK   root
+DIFF health
+    content-type "application/vnd.spring-boot.actuator.v3+json" vs "application/json"
+DIFF event types
+    body
+      java: {"events":[{"category":"REGISTER","displayName":"Prison court register","eventName":"PRISON_COURT_REGISTER_GENERATED"},{"category":"WARRANT","displayName":"Warrant Supplement","eventName":"WEE_Layout5"},{"category":"NOTICE","displayName":"Detention on Recommendation for Deportation","eventName":"NEE_DetentionOnRecommendationForDeportation"},{"category":"ORDER","displayName":"Medical Remand - Additional Details","eventName":"OEE_MedicalRemandAdditionalDetails"},{"category":"WARRANT","displayName":"Remand Warrant After Bail Appeal by Prosecutor","eventName":"WEE_RemandAfterBailAppealByProsecutor"},{"category":"WARRANT","displayName":"Warrant for Custodial Sentence","eventName":"WEE_CustodialSentence"},{"category":"WARRANT","displayName":"Warrant for Custodial Sentence (Witness)","eventName":"WEE_CustodialSentenceWitness"},{"category":"WARRANT","displayName":"Warrant of Committal to Crown Court for Consideration of the Question of Bail on a Charge of Murder","eventName":"WEE_CommittalToCrownCourtForConsiderationOfTheQuestionOfBailOnAChargeOfMurder"},{"category":"WARRANT","displayName":"Warrant of Committal to Crown Court for Sentence","eventName":"WEE_CommittalToCrownCourtForSentence"},{"category":"WARRANT","displayName":"Warrant of Sending to Crown Court for Trial","eventName":"WEE_SendingToCrownCourtForTrial"},{"category":"ORDER","displayName":"Bail Appeal - End of Custody","eventName":"OEE_BailAppealEndOfCustody"},{"category":"WARRANT","displayName":"Warrant of Commitment Pending Transfer to Service Custody","eventName":"WEE_CommitmentPendingTransferToServiceCustody"},{"category":"WARRANT","displayName":"Warrant of Committal for Non-Payment of Money Owed Civil Debt,","eventName":"WEE_NonPaymentOfMoneyOwedCivilDebt"},{"category":"WARRANT","displayName":"Custody Warrant on Discharge of Extradition Pending Appeal","eventName":"WEE_CustodyWarrantOnDischargeOfExtraditionPendingAppeal"},{"category":"WARRANT","displayName":"Custody Warrant on Discharge of Extradition Pending Appeal (Part 2)","eventName":"WEE_CustodyWarrantOnDischargeOfExtraditionPendingAppealPart2"},{"category":"WARRANT","displayName":"Custody Warrant on Extradition","eventName":"WEE_CustodyWarrantOnExtradition"},{"category":"WARRANT","displayName":"Custody Warrant on Extradition (Part 1)","eventName":"WEE_CustodyWarrantOnExtraditionWithConsent"},{"category":"WARRANT","displayName":"Custody Warrant on Extradition (with Bail Direction)","eventName":"WEE_CustodyWarrantOnExtraditionWithBailDirection"},{"category":"WARRANT","displayName":"Custody Warrant on Extradition with Bail Direction","eventName":"WEE_CustodyWarrantOnExtraditionWithBailDirectionWithConsent"},{"category":"WARRANT","displayName":"Custody Warrant with Bail Direction on Discharge of Extradition Pending Appeal","eventName":"WEE_CustodyWarrantWithBailDirectionOnDischargeOfExtraditionPendingAppeal"},{"category":"WARRANT","displayName":"Custody Warrant with Bail Direction on Discharge of Extradition Pending Appeal (Part 2)","eventName":"WEE_CustodyWarrantWithBailDirectionOnDischargeOfExtraditionPendingAppealPart2"},{"category":"WARRANT","displayName":"Remand Warrant After Bail Appeal by Prosecutor - Extradition","eventName":"WEE_ExtraditionRemandAfterBailAppealByProsecutor"},{"category":"WARRANT","displayName":"Supplement to Custody Warrant on Extradition","eventName":"WEE_ExtraditionSupplementToCustodyWarrant"},{"category":"ORDER","displayName":"Application for Termination of Football Banning Order","eventName":"OBE_TerminationOfFootballBanning"},{"category":"ORDER","displayName":"Change of Football Banning Order","eventName":"OBE_ChangeOfFootballBanning"},{"category":"NOTICE","displayName":"Notice of Football Banning Order","eventName":"NEE_FootballBanning"},{"category":"WARRANT","displayName":"Remand Warrant","eventName":"WEE_Remand"},{"category":"WARRANT","displayName":"Remand Warrant - Youth Detention Accommodation","eventName":"WXE_RemandWarrantYouthDetentionAccommodation"},{"category":"ORDER","displayName":"Detention and Training Order","eventName":"OXE_DetentionAndTraining"},{"category":"WARRANT","displayName":"Injunction Warrant of Detention","eventName":"WEE_InjunctionDetention"},{"category":"ORDER","displayName":"Supervision on Breach of Detention and Training Order","eventName":"OPE_SupervisionOnBreachOfDetentionAndTraining"},{"category":"WARRANT","displayName":"Warrant of Committal to Crown Court - Authority to Hold in Youth Detention Accommodation","eventName":"WEE_CommittalToCrownCourtAuthorityToHoldInYouthDetentionAccommodation"},{"category":"WARRANT","displayName":"Warrant of Detention","eventName":"WEE_Detention"},{"category":"WARRANT","displayName":"Warrant of Detention in Youth Detention Accommodation (Breach)","eventName":"WEE_DetentionInYouthDetentionAccommodationBreach"},{"category":"WARRANT","displayName":"Warrant of Sending to Crown Court - Authority to Hold in Youth Detention Accommodation","eventName":"WEE_SendingToCrownCourtAuthorityToHoldInYouthDetentionAccommodation"},{"category":"WARRANT","displayName":"Custody Warrant on Extradition - Category 2 Territory","eventName":"WEE_CustodyWarrantOnExtraditionCategory2Territory"},{"category":"WARRANT","displayName":"Custody Warrant on Extradition (with Bail Direction) - Category 2 Territory","eventName":"WEE_CustodyWarrantOnExtraditionWithBailDirectionCategory2Territory"},{"category":"WARRANT","displayName":"Custody Warrant Sending to Secretary of State - Category 2 Territory","eventName":"WEE_CustodyWarrantSendingToSecretaryOfStateCategory2Territory"},{"category":"WARRANT","displayName":"Custody Warrant Sending to Secretary of State on Consent - Category 2 Territory","eventName":"WEE_CustodyWarrantSendingToSecretaryOfStateOnConsentCategory2Territory"},{"category":"WARRANT","displayName":"Custody Warrant with Bail Direction Sending to Secretary of State - Category 2 Territory","eventName":"WEE_CustodyWarrantWithBailDirectionSendingToSecretaryOfStateCategory2Territory"},{"category":"WARRANT","displayName":"Custody Warrant with Bail Direction Sending to Secretary of State on Consent - Category 2 Territory","eventName":"WEE_CustodyWarrantWithBailDirectionSendingToSecretaryOfStateOnConsentCategory2Territory"}]}
+      ts:   {"events":[{"eventName":"PRISON_COURT_REGISTER_GENERATED","displayName":"Prison court register","category":"REGISTER"},{"eventName":"WEE_Layout5","displayName":"Warrant Supplement","category":"WARRANT"},{"eventName":"NEE_DetentionOnRecommendationForDeportation","displayName":"Detention on Recommendation for Deportation","category":"NOTICE"},{"eventName":"OEE_MedicalRemandAdditionalDetails","displayName":"Medical Remand - Additional Details","category":"ORDER"},{"eventName":"WEE_RemandAfterBailAppealByProsecutor","displayName":"Remand Warrant After Bail Appeal by Prosecutor","category":"WARRANT"},{"eventName":"WEE_CustodialSentence","displayName":"Warrant for Custodial Sentence","category":"WARRANT"},{"eventName":"WEE_CustodialSentenceWitness","displayName":"Warrant for Custodial Sentence (Witness)","category":"WARRANT"},{"eventName":"WEE_CommittalToCrownCourtForConsiderationOfTheQuestionOfBailOnAChargeOfMurder","displayName":"Warrant of Committal to Crown Court for Consideration of the Question of Bail on a Charge of Murder","category":"WARRANT"},{"eventName":"WEE_CommittalToCrownCourtForSentence","displayName":"Warrant of Committal to Crown Court for Sentence","category":"WARRANT"},{"eventName":"WEE_SendingToCrownCourtForTrial","displayName":"Warrant of Sending to Crown Court for Trial","category":"WARRANT"},{"eventName":"OEE_BailAppealEndOfCustody","displayName":"Bail Appeal - End of Custody","category":"ORDER"},{"eventName":"WEE_CommitmentPendingTransferToServiceCustody","displayName":"Warrant of Commitment Pending Transfer to Service Custody","category":"WARRANT"},{"eventName":"WEE_NonPaymentOfMoneyOwedCivilDebt","displayName":"Warrant of Committal for Non-Payment of Money Owed Civil Debt,","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantOnDischargeOfExtraditionPendingAppeal","displayName":"Custody Warrant on Discharge of Extradition Pending Appeal","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantOnDischargeOfExtraditionPendingAppealPart2","displayName":"Custody Warrant on Discharge of Extradition Pending Appeal (Part 2)","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantOnExtradition","displayName":"Custody Warrant on Extradition","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantOnExtraditionCategory2Territory","displayName":"Custody Warrant on Extradition - Category 2 Territory","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantOnExtraditionWithConsent","displayName":"Custody Warrant on Extradition (Part 1)","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantOnExtraditionWithBailDirection","displayName":"Custody Warrant on Extradition (with Bail Direction)","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantOnExtraditionWithBailDirectionWithConsent","displayName":"Custody Warrant on Extradition with Bail Direction","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantOnExtraditionWithBailDirectionCategory2Territory","displayName":"Custody Warrant on Extradition (with Bail Direction) - Category 2 Territory","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantSendingToSecretaryOfStateCategory2Territory","displayName":"Custody Warrant Sending to Secretary of State - Category 2 Territory","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantSendingToSecretaryOfStateOnConsentCategory2Territory","displayName":"Custody Warrant Sending to Secretary of State on Consent - Category 2 Territory","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantWithBailDirectionOnDischargeOfExtraditionPendingAppeal","displayName":"Custody Warrant with Bail Direction on Discharge of Extradition Pending Appeal","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantWithBailDirectionOnDischargeOfExtraditionPendingAppealPart2","displayName":"Custody Warrant with Bail Direction on Discharge of Extradition Pending Appeal (Part 2)","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantWithBailDirectionSendingToSecretaryOfStateCategory2Territory","displayName":"Custody Warrant with Bail Direction Sending to Secretary of State - Category 2 Territory","category":"WARRANT"},{"eventName":"WEE_CustodyWarrantWithBailDirectionSendingToSecretaryOfStateOnConsentCategory2Territory","displayName":"Custody Warrant with Bail Direction Sending to Secretary of State on Consent - Category 2 Territory","category":"WARRANT"},{"eventName":"WEE_ExtraditionRemandAfterBailAppealByProsecutor","displayName":"Remand Warrant After Bail Appeal by Prosecutor - Extradition","category":"WARRANT"},{"eventName":"WEE_ExtraditionSupplementToCustodyWarrant","displayName":"Supplement to Custody Warrant on Extradition","category":"WARRANT"},{"eventName":"OBE_TerminationOfFootballBanning","displayName":"Application for Termination of Football Banning Order","category":"ORDER"},{"eventName":"OBE_ChangeOfFootballBanning","displayName":"Change of Football Banning Order","category":"ORDER"},{"eventName":"NEE_FootballBanning","displayName":"Notice of Football Banning Order","category":"NOTICE"},{"eventName":"WEE_Remand","displayName":"Remand Warrant","category":"WARRANT"},{"eventName":"WXE_RemandWarrantYouthDetentionAccommodation","displayName":"Remand Warrant - Youth Detention Accommodation","category":"WARRANT"},{"eventName":"OXE_DetentionAndTraining","displayName":"Detention and Training Order","category":"ORDER"},{"eventName":"WEE_InjunctionDetention","displayName":"Injunction Warrant of Detention","category":"WARRANT"},{"eventName":"OPE_SupervisionOnBreachOfDetentionAndTraining","displayName":"Supervision on Breach of Detention and Training Order","category":"ORDER"},{"eventName":"WEE_CommittalToCrownCourtAuthorityToHoldInYouthDetentionAccommodation","displayName":"Warrant of Committal to Crown Court - Authority to Hold in Youth Detention Accommodation","category":"WARRANT"},{"eventName":"WEE_Detention","displayName":"Warrant of Detention","category":"WARRANT"},{"eventName":"WEE_DetentionInYouthDetentionAccommodationBreach","displayName":"Warrant of Detention in Youth Detention Accommodation (Breach)","category":"WARRANT"},{"eventName":"WEE_SendingToCrownCourtAuthorityToHoldInYouthDetentionAccommodation","displayName":"Warrant of Sending to Crown Court - Authority to Hold in Youth Detention Accommodation","category":"WARRANT"}]}
+OK   no token
+OK   basic scheme
+OK   empty bearer
+OK   malformed token
+OK   token without azp
+OK   azp not a uuid
+DIFF unknown path
+    body
+      java: {"error":"not_found","message":"No static resource nope for request '/nope'."}
+      ts:   {"error":"not_found","message":"Route not found"}
+DIFF invalid correlation id (audited)
+    status 403 vs 400
+    content-type "text/plain" vs "application/json"
+    x-correlation-id "zzz" vs "191bb2f6-d796-4830-bfca-c4a1e05188dc"
+    body
+      java: X-Correlation-Id is not a valid UUID
+      ts:   {"error":"invalid_request","message":"X-Correlation-Id must be a UUID"}
+DIFF create
+    body
+      java: {"clientSubscriptionId":"<subscription>","createdAt":"<instant>","eventTypes":["PRISON_COURT_REGISTER_GENERATED","WEE_Remand"],"hmac":{"keyId":"<key-id>","secret":"<secret>"},"notificationEndpoint":{"callbackUrl":"https://client.example.org/events"},"updatedAt":"<instant>"}
+      ts:   {"clientSubscriptionId":"<subscription>","notificationEndpoint":{"callbackUrl":"https://client.example.org/events"},"eventTypes":["PRISON_COURT_REGISTER_GENERATED","WEE_Remand"],"createdAt":"<instant>","updatedAt":"<instant>","hmac":{"keyId":"<key-id>","secret":"<secret>"}}
+DIFF create duplicate
+    body
+      java: {"error":"invalid_request","message":"subscription already exist with <subscription>"}
+      ts:   {"error":"conflict","message":"A subscription already exists for this client: <subscription>"}
+DIFF create for client B
+    body
+      java: {"clientSubscriptionId":"<other-subscription>","createdAt":"<instant>","eventTypes":["WEE_Detention"],"hmac":{"keyId":"<key-id>","secret":"<secret>"},"notificationEndpoint":{"callbackUrl":"https://client.example.org/events"},"updatedAt":"<instant>"}
+      ts:   {"clientSubscriptionId":"<other-subscription>","notificationEndpoint":{"callbackUrl":"https://client.example.org/events"},"eventTypes":["WEE_Detention"],"createdAt":"<instant>","updatedAt":"<instant>","hmac":{"keyId":"<key-id>","secret":"<secret>"}}
+DIFF create: no endpoint
+    body
+      java: {"error":"invalid_request","message":"notificationEndpoint is required"}
+      ts:   {"error":"invalid_request","message":"body must have required property 'notificationEndpoint'"}
+DIFF create: http URL
+    body
+      java: {"error":"invalid_request","message":"notificationEndpoint.callbackUrl must be a valid HTTPS URL"}
+      ts:   {"error":"invalid_request","message":"body/notificationEndpoint/callbackUrl must match pattern \"^https://.*$\""}
+DIFF create: empty event types
+    body
+      java: {"error":"invalid_request","message":"eventTypes must contain at least one value"}
+      ts:   {"error":"invalid_request","message":"body/eventTypes must NOT have fewer than 1 items"}
+DIFF create: absent event types
+    body
+      java: {"error":"invalid_request","message":"eventTypes must contain at least one value"}
+      ts:   {"error":"invalid_request","message":"body must have required property 'eventTypes'"}
+DIFF create: null event types
+    body
+      java: {"error":"invalid_request","message":"eventTypes must not be null"}
+      ts:   {"error":"invalid_request","message":"body/eventTypes must be array"}
+DIFF create: two errors
+    body
+      java: {"error":"invalid_request","message":"notificationEndpoint.callbackUrl must be a valid HTTPS URL; eventTypes must contain at least one value"}
+      ts:   {"error":"invalid_request","message":"body/notificationEndpoint/callbackUrl must match pattern \"^https://.*$\""}
+DIFF create: unknown event types
+    body
+      java: {"error":"invalid_request","message":"Invalid event type(s): AAA, ZZZ"}
+      ts:   {"error":"invalid_request","message":"Unknown event types: AAA, ZZZ"}
+DIFF create: malformed JSON
+    body
+      java: {"error":"invalid_request","message":"JSON parse error: Unexpected character ('o' (code 111)): was expecting double-quote to start property name"}
+      ts:   {"error":"invalid_request","message":"Body is not valid JSON but content-type is set to 'application/json'"}
+DIFF create: no body
+    body
+      java: {"error":"invalid_request","message":"Required request body is missing: public org.springframework.http.ResponseEntity<uk.gov.hmcts.cp.openapi.model.ClientSubscription> uk.gov.hmcts.cp.subscription.controllers.SubscriptionController.createClientSubscription(uk.gov.hmcts.cp.openapi.model.ClientSubscriptionRequest,java.util.UUID)"}
+      ts:   {"error":"invalid_request","message":"Body cannot be empty when content-type is set to 'application/json'"}
+DIFF create: text/plain
+    status 415 vs 400
+    body
+      java: {"error":"unsupported_media_type","message":"Content-Type 'text/plain' is not supported"}
+      ts:   {"error":"invalid_request","message":"body must be object"}
+DIFF create: event types not a list
+    body
+      java: {"error":"invalid_request","message":"JSON parse error: Cannot deserialize value of type `java.util.ArrayList<java.lang.String>` from String value (token `JsonToken.VALUE_STRING`)"}
+      ts:   {"error":"invalid_request","message":"body/eventTypes must be array"}
+DIFF get
+    body
+      java: {"clientSubscriptionId":"<subscription>","createdAt":"<instant>","eventTypes":["PRISON_COURT_REGISTER_GENERATED","WEE_Remand"],"notificationEndpoint":{"callbackUrl":"https://client.example.org/events"},"updatedAt":"<instant>"}
+      ts:   {"clientSubscriptionId":"<subscription>","notificationEndpoint":{"callbackUrl":"https://client.example.org/events"},"eventTypes":["PRISON_COURT_REGISTER_GENERATED","WEE_Remand"],"createdAt":"<instant>","updatedAt":"<instant>"}
+DIFF get: another client's subscription
+    body
+      java: {"error":"not_found","message":"Client not found for the provided clientId and subscriptionId"}
+      ts:   {"error":"not_found","message":"Subscription not found"}
+DIFF get: unknown id
+    body
+      java: {"error":"not_found","message":"Client not found for the provided clientId and subscriptionId"}
+      ts:   {"error":"not_found","message":"Subscription not found"}
+DIFF get: malformed id
+    body
+      java: {"error":"invalid_request","message":"Method parameter 'clientSubscriptionId': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: abc"}
+      ts:   {"error":"invalid_request","message":"params/clientSubscriptionId must match format \"uuid\""}
+DIFF update
+    body
+      java: {"clientSubscriptionId":"<subscription>","createdAt":"<instant>","eventTypes":["WEE_Detention","WEE_Remand"],"notificationEndpoint":{"callbackUrl":"https://client.example.org/v2"},"updatedAt":"<instant>"}
+      ts:   {"clientSubscriptionId":"<subscription>","notificationEndpoint":{"callbackUrl":"https://client.example.org/v2"},"eventTypes":["WEE_Detention","WEE_Remand"],"createdAt":"<instant>","updatedAt":"<instant>"}
+DIFF update: invalid
+    body
+      java: {"error":"invalid_request","message":"notificationEndpoint is required"}
+      ts:   {"error":"invalid_request","message":"body must have required property 'notificationEndpoint'"}
+DIFF update: unknown id
+    body
+      java: {"error":"not_found","message":"Client not found for the provided clientId and subscriptionId"}
+      ts:   {"error":"not_found","message":"Subscription not found"}
+DIFF get after update
+    body
+      java: {"clientSubscriptionId":"<subscription>","createdAt":"<instant>","eventTypes":["WEE_Detention","WEE_Remand"],"notificationEndpoint":{"callbackUrl":"https://client.example.org/v2"},"updatedAt":"<instant>"}
+      ts:   {"clientSubscriptionId":"<subscription>","notificationEndpoint":{"callbackUrl":"https://client.example.org/v2"},"eventTypes":["WEE_Detention","WEE_Remand"],"createdAt":"<instant>","updatedAt":"<instant>"}
+DIFF rotate: wrong key
+    body
+      java: {"error":"not_found","message":"Provided keyId does not match the current key for this subscription"}
+      ts:   {"error":"not_found","message":"keyId does not match the key of this subscription"}
+DIFF rotate: no key
+    body
+      java: {"error":"invalid_request","message":"keyId must not be null"}
+      ts:   {"error":"invalid_request","message":"body must have required property 'keyId'"}
+OK   rotate
+OK   document: download, Material declares the length
+DIFF document: download, Material sends it chunked
+    content-length "8682" vs ""
+DIFF document: unknown
+    body
+      java: {"error":"invalid_request","message":"Document not found: 6c198796-08bb-4803-b456-fa0c29ca6021"}
+      ts:   {"error":"not_found","message":"Document not found"}
+DIFF document: another client's subscription
+    body
+      java: {"error":"invalid_request","message":"Access denied: subscription does not belong to this client"}
+      ts:   {"error":"forbidden","message":"Subscription does not belong to this client"}
+DIFF document: malformed id
+    body
+      java: {"error":"invalid_request","message":"Method parameter 'documentId': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: abc"}
+      ts:   {"error":"invalid_request","message":"params/documentId must match format \"uuid\""}
+DIFF document: invalid correlation id (not audited)
+    x-correlation-id "zzz" vs "7ed37b21-189a-4846-b3bd-243c1184319f"
+    body
+      java: {"error":"invalid_request","message":"Method parameter 'X-Correlation-Id': Failed to convert value of type 'java.lang.String' to required type 'java.util.UUID'; Invalid UUID string: zzz"}
+      ts:   {"error":"invalid_request","message":"X-Correlation-Id must be a UUID"}
+DIFF hearing events (not implemented)
+    content-type "text/plain" vs "application/json"
+    body
+      java: No @AuditDetail annotation on handler
+      ts:   {"error":"forbidden","message":"This route is not configured for auditing"}
+OK   notification: unknown event type
+DIFF notification: missing fields
+    body
+      java: {"error":"invalid_request","message":"materialId must not be null; hearingId must not be null; eventId must not be null; timestamp must not be null; defendant must not be null"}
+      ts:   {"error":"invalid_request","message":"body must have required property 'eventId'"}
+DIFF notification: bad uuid
+    body
+      java: {"error":"invalid_request","message":"JSON parse error: Cannot deserialize value of type `java.util.UUID` from String \"abc\": UUID has to be represented by standard 36-char representation"}
+      ts:   {"error":"invalid_request","message":"body/eventId must match format \"uuid\""}
+DIFF notification: bad timestamp
+    body
+      java: {"error":"invalid_request","message":"JSON parse error: Cannot deserialize value of type `java.time.Instant` from String \"2024-01-15\": Failed to deserialize `java.time.Instant` (with format 'ParseCaseSensitive(false)Instant()'): (java.time.format.DateTimeParseException) Text '2024-01-15' could not be parsed at index 10"}
+      ts:   {"error":"invalid_request","message":"body/timestamp must match format \"date-time\""}
+DIFF notification: nested errors
+    body
+      java: {"error":"invalid_request","message":"defendant.cases[0].urn must not be null; defendant.custodyEstablishmentDetails.emailAddress must be a well-formed email address"}
+      ts:   {"error":"invalid_request","message":"body/defendant/custodyEstablishmentDetails/emailAddress must match format \"email\""}
+DIFF notification: introspection payload
+    content-type "" vs "application/json"
+    body
+      java: 
+      ts:   {"error":"invalid_request","message":"payload is serialiser metadata, not document content"}
+DIFF mock callback: no headers
+    status 500 vs 400
+    body
+      java: {"error":"internal_error","message":"Required request header 'X-Key-Id' for method parameter type String is not present"}
+      ts:   {"error":"invalid_request","message":"headers must have required property 'x-key-id'"}
+DIFF mock callback: bad signature
+    content-type "" vs "application/json"
+    body
+      java: 
+      ts:   {"error":"unauthorized","message":"Unknown key or invalid signature"}
+OK   mock callback: received
+OK   delete
+DIFF get after delete
+    body
+      java: {"error":"not_found","message":"Client not found for the provided clientId and subscriptionId"}
+      ts:   {"error":"not_found","message":"Subscription not found"}
+DIFF delete again, JSON content type and no body
+    body
+      java: {"error":"not_found","message":"Client not found for the provided clientId and subscriptionId"}
+      ts:   {"error":"not_found","message":"Subscription not found"}
+OK   audit messages (56 java, 56 ts)
+
+13/56 match

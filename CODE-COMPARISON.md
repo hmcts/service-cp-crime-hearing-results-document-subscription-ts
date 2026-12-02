@@ -1,18 +1,24 @@
 # Java vs TypeScript: code size, tests and coverage
 
+> **Branch labels.** Written before 1 December 2026. Where this page says `main` for the TypeScript port it means
+> the like-for-like port at 2bdf021, now the **`parity`** branch; today's `main` is the reviewed port
+> ([CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md), [REVIEW-DEC02.md](REVIEW-DEC02.md)). Java's `main` (c8b083f)
+> means the Java repository's branch.
+
 Java measured on 2026-10-28 against `service-cp-crime-hearing-results-document-subscription` at `main`
 (c8b083f), without the pooled-client fixes (they change three classes and do not change the counts
 below in any material way). TS figures re-measured on 2026-11-19, after the third review (the
 section "Found by the third review" below). Performance figures are in [BENCHMARKS.md](BENCHMARKS.md).
 
-On `ms05-review` (the MS05 code review applied) the production code is 3,405 lines against 3,515 on `main` at
+On `ms05-review` (the MS05 code review applied) the production code is 3,405 lines against 3,515 on `parity` at
 2bdf021 (both measured on 30 Nov 2026), and there are 295 tests against 280: see [MS05-REVIEW.md](MS05-REVIEW.md).
 That branch drops the `UUID.fromString` port, the epoch-seconds half of `time.ts` and the number-source JSON parser
-from "What parity costs" below. The figures on this page are for `main`.
+from "What parity costs" below. The figures on this page are for `parity` (then `main`).
 
 On `code-review`, the port "with the code review" (the 19 Nov and MS05 reviews as one: `idiomatic` plus the MS05
-changes), the production code is 3,058 lines (−457, −13.0% against `main`; Java 3,060) and there are 322 tests:
-see [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md).
+changes), the production code is 3,058 lines (−457, −13.0% against `parity`; Java 3,060) and there are 322 tests:
+see [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md). That is today's `main`; the 2 December fixes
+([REVIEW-DEC02.md](REVIEW-DEC02.md)) add the versioned secret rotation and the bounded error body, with 342 tests.
 
 ## Lines of code
 

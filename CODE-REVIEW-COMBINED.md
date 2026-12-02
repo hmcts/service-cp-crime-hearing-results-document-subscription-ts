@@ -1,13 +1,21 @@
 # The port "with the code review"
 
 > **1 Dec 2026:** `code-review` was merged into `main`, so `main` is now this version. The like-for-like port is on the `parity` branch (= `companion-review-fixes`), and the previous `main` is tagged `pre-review-main`.
+>
+> **Labels below.** This page was written before the merge. In its tables and figures, **`main` means the
+> like-for-like port (2bdf021, image `hrds-ts:latest`), now `parity`**, and `code-review` means what is now `main`.
+> The `main-latest.txt` file in `parity-results/20261201-code-review/` is that like-for-like port's run.
+>
+> **2 Dec 2026:** the 1 December review's two findings are fixed on `review-dec02`, fast-forwarded into `main`:
+> versioned secret rotation and a bounded upstream error body. See [REVIEW-DEC02.md](REVIEW-DEC02.md); its parity
+> re-run gives the same 13/56 as below.
 
 Branch `code-review`. The COE02 evaluation compares the TypeScript port of the Java service in two forms:
 
 | | Branch | What it is |
 |---|---|---|
-| Without the code review | `main` (2bdf021; image `hrds-ts:latest`, the same `src` at 981da15) | The like-for-like parity port: matches the Java service byte for byte where a client, the database, the queues, the audit stream or the dashboards can see it |
-| **With the code review** | **`code-review`** (image `hrds-ts:code-review`) | **Every code-review change, the 19 November review and the MS05 review counted as one combined review** |
+| Without the code review | `parity`, `main` until 1 Dec (2bdf021; image `hrds-ts:latest`, the same `src` at 981da15) | The like-for-like parity port: matches the Java service byte for byte where a client, the database, the queues, the audit stream or the dashboards can see it |
+| **With the code review** | **`code-review`**, `main` from 1 Dec (image `hrds-ts:code-review`) | **Every code-review change, the 19 November review and the MS05 review counted as one combined review** |
 
 `code-review` is `idiomatic` (b4858ee: the 19 Nov review's parity-breaking items, [IDIOMATIC.md](IDIOMATIC.md))
 with every change of `ms05-review` (3a799ef: the MS05 review applied to `main`, [MS05-REVIEW.md](MS05-REVIEW.md))
@@ -188,7 +196,9 @@ header. No case is accepted by one service and refused by the other. All 56 audi
   brokers' certificates.
 - **Large chunked documents are streamed**, using far less memory; such a download has no `Content-Length`.
 - **Logs are structured events**, so the existing dashboards and alerts need the rewritten queries in `support/kql/`.
-- **Unchanged:** the API paths and success responses, the database schema and migrations, the queues and message
+- **Unchanged:** the API paths and success responses, the database schema and migrations (until 2 Dec: `main` now
+  adds V1.017, a nullable `client_hmac.secret_version` that Java ignores; REVIEW-DEC02.md, "Side by side with
+  Java"), the queues and message
   formats, HMAC signing, every audit message, and the environment variables. Either service can still take over
   the other's database and queues.
 
