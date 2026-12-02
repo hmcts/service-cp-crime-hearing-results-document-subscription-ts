@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import { Agent, request, type Dispatcher } from 'undici';
 import { CORRELATION_ID_HEADER, currentCorrelationId } from '../context.js';
 import type { Logger } from '../logging.js';
@@ -6,7 +7,8 @@ import type { Logger } from '../logging.js';
 // Outbound HTTP for the Material and callback clients: pooled keep-alive connections, a whole-call
 // timeout, and the caller's correlation id on every request.
 
-// A non-2xx response. The body is kept (truncated) for the log; it is never passed on to a client.
+// A 4xx or 5xx response. The start of the body is kept for the log (see readErrorBody); it is never
+// passed on to a client. Retries are decided on statusCode alone (see isRetryable).
 export class HttpStatusError extends Error {
   constructor(
     readonly statusCode: number,
@@ -23,8 +25,8 @@ const MAX_REDIRECTS = 5;
 const KEEP_ALIVE_TIMEOUT_MS = 30_000;
 // Per Material or callback origin.
 const MAX_CONNECTIONS_PER_ORIGIN = 128;
-// How much of an error response's body is kept for the log.
-const ERROR_BODY_LIMIT = 2_048;
+// How many bytes of an error response's body are read and kept for the log; the rest is not read.
+export const ERROR_BODY_LIMIT = 2_048;
 
 export interface HttpStreamResponse {
   headers: Record<string, string | string[] | undefined>;
@@ -92,8 +94,7 @@ export class HttpClient {
       response = await request(target, { method, headers: outboundHeaders, dispatcher: this.agent, signal });
     }
     if (response.statusCode >= 400) {
-      const text = await response.body.text();
-      throw new HttpStatusError(response.statusCode, text.slice(0, ERROR_BODY_LIMIT), describe(target));
+      throw new HttpStatusError(response.statusCode, await readErrorBody(response.body), describe(target));
     }
     return response;
   }
@@ -101,6 +102,29 @@ export class HttpClient {
   close(): Promise<void> {
     return this.agent.close();
   }
+}
+
+// Reads at most ERROR_BODY_LIMIT bytes of an error body, then destroys the stream: the rest is never
+// received into memory (undici closes the connection instead of draining it). A character cut by the
+// limit is dropped, not replaced. A body that fails part way keeps what arrived, so the status still
+// decides the retry.
+export async function readErrorBody(body: Readable, limit = ERROR_BODY_LIMIT): Promise<string> {
+  const decoder = new StringDecoder('utf8');
+  let text = '';
+  let remaining = limit;
+  try {
+    for await (const chunk of body) {
+      const bytes = chunk as Buffer;
+      text += decoder.write(bytes.length > remaining ? bytes.subarray(0, remaining) : bytes);
+      remaining -= Math.min(bytes.length, remaining);
+      if (remaining === 0) break;
+    }
+  } catch {
+    // An aborted or reset body: the status is what matters.
+  } finally {
+    body.destroy();
+  }
+  return text;
 }
 
 function describe(url: URL): string {

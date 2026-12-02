@@ -1,7 +1,10 @@
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { buildAuditMessage } from '../../src/platform/audit/audit.js';
 import { isExemptFromValidation } from '../../src/platform/auth/policy.js';
-import { HttpClient, HttpStatusError } from '../../src/platform/http/client.js';
+import { ERROR_BODY_LIMIT, HttpClient, HttpStatusError, readErrorBody } from '../../src/platform/http/client.js';
 import { MaterialClient } from '../../src/modules/documents/material-client.js';
 import { documentIdFor } from '../../src/modules/documents/service.js';
 import { isValidSignature, sign } from '../../src/platform/secrets/hmac.js';
@@ -188,6 +191,90 @@ describe('outbound redirects', () => {
       await http.close();
       await stub.close();
     }
+  });
+});
+
+describe('error response bodies', () => {
+  // 50 MiB of error body, written slowly (64 KiB at a time, waiting for the client to take each one)
+  // and chunked: no Content-Length.
+  const TOTAL = 50 * 1024 * 1024;
+  const CHUNK = 64 * 1024;
+
+  async function startLargeErrorServer(status: number) {
+    let onClose = () => {};
+    const served = { bytes: 0, closedEarly: false, closed: new Promise<void>((resolve) => (onClose = resolve)) };
+    const server = createServer((_req, res: ServerResponse) => {
+      res.writeHead(status, { 'content-type': 'text/plain' });
+      const chunk = Buffer.alloc(CHUNK, 'x');
+      const writeMore = () => {
+        if (res.destroyed) return;
+        if (served.bytes >= TOTAL) return void res.end();
+        served.bytes += CHUNK;
+        if (res.write(chunk)) setTimeout(writeMore, 1);
+        else res.once('drain', writeMore);
+      };
+      res.on('close', () => {
+        served.closedEarly = served.bytes < TOTAL;
+        onClose();
+      });
+      writeMore();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return { url, served, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  }
+
+  it.each([500, 400])(
+    'keeps %i for retry classification, reads only the first 2 KiB and cancels the rest of a 50 MiB body',
+    async (status) => {
+      const server = await startLargeErrorServer(status);
+      const http = new HttpClient(silentLogger(), 30_000);
+      try {
+        const err = await http.getText(`${server.url}/big`).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HttpStatusError);
+        expect((err as HttpStatusError).statusCode).toBe(status);
+        expect((err as HttpStatusError).body).toBe('x'.repeat(ERROR_BODY_LIMIT));
+        expect(isRetryable(err)).toBe(status >= 500);
+        // The client closed the connection: the server saw it go long before the 50 MiB were sent.
+        // What it did send is bounded by the socket buffers, not by the body.
+        await server.served.closed;
+        expect(server.served.closedEarly).toBe(true);
+        expect(server.served.bytes).toBeLessThan(16 * 1024 * 1024);
+      } finally {
+        await http.close();
+        await server.close();
+      }
+    },
+  );
+
+  it('stops reading at the limit, without buffering the rest of the stream', async () => {
+    let pulled = 0;
+    const body = new Readable({
+      read() {
+        pulled += 1;
+        this.push(Buffer.alloc(1024, 'y'));
+      },
+    });
+    expect(await readErrorBody(body, 4096)).toBe('y'.repeat(4096));
+    expect(body.destroyed).toBe(true);
+    // Four 1 KiB reads plus at most the stream's read-ahead (16 KiB high-water mark).
+    expect(pulled).toBeLessThanOrEqual(4 + 16);
+  });
+
+  it('drops a multi-byte character cut by the limit, also one split across chunks', async () => {
+    // '€' is three bytes: 2048 = 682 × 3 + 2, so the last one is cut.
+    const euros = Buffer.from('€'.repeat(1000));
+    expect(await readErrorBody(Readable.from([euros]))).toBe('€'.repeat(682));
+    const split = [euros.subarray(0, 1), euros.subarray(1, 5), euros.subarray(5, 30)];
+    expect(await readErrorBody(Readable.from(split), 30)).toBe('€'.repeat(10));
+    expect(await readErrorBody(Readable.from([Buffer.from('short')]))).toBe('short');
+  });
+
+  it('keeps what arrived when the body fails part way', async () => {
+    const body = new Readable({ read() {} });
+    body.push(Buffer.from('partial'));
+    setTimeout(() => body.destroy(new Error('ECONNRESET')), 5);
+    expect(await readErrorBody(body)).toBe('partial');
   });
 });
 
