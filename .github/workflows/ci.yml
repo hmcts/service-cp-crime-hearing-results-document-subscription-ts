@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, code-review]
+    branches: [main, code-review, review-dec02]
   # The full suite with the Service Bus emulator (job service-bus) runs on a schedule and by hand;
   # its Service Bus tests also run on every pull request and push (job service-bus-smoke).
   schedule:
