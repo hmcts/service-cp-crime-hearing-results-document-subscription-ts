@@ -61,7 +61,7 @@ describe('bootstrap', () => {
 
     const events = lines().map((line) => String(line.event));
     const at = (event: string) => events.indexOf(event);
-    expect(lines()[at('db.migration.completed')]).toMatchObject({ applied: 16, total: 16 });
+    expect(lines()[at('db.migration.completed')]).toMatchObject({ applied: 17, total: 17 });
     expect(at('db.migration.completed')).toBeLessThan(at('servicebus.start.skipped'));
     expect(at('servicebus.start.skipped')).toBeLessThan(at('service.started'));
     expect(lines()[at('service.started')]).toMatchObject({ host: '127.0.0.1', port });
