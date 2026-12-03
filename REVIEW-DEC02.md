@@ -187,10 +187,19 @@ CODE-REVIEW-COMBINED.md where they say so, `bench-results/2026-11-*` and the `ma
 are referenced. `main` in the Java repository (c8b083f, `hrds-java:original`) is a different thing and is
 unchanged.
 
+## Found by the final benchmarks (3 December)
+
+The final benchmark session (`bench-results/2026-12-02-final/`) found TS main's memory growing by about 12 MiB per
+30 s of the `create` scenario (98 → 214 MiB over 10 runs, p99 141 → 224 ms), while parity stayed flat. The cause was
+the in-memory secret store used when Key Vault is off (`AZURE_VAULT_ENABLED=false`: local runs, tests and the
+benchmarks). With versioned secrets every created subscription stores its own HMAC secret, and the stub kept every one
+for the life of the process (about 0.5 KiB each). Parity's stub, like Java's, holds one shared secret. Key Vault
+deployments were not affected. Fixed in 0fe010b: the stub holds at most 10,000 secrets and drops the least recently
+used; a unit test covers it. Tests 343 (335 run, 8 skipped by configuration); lint, type check and format clean. A
+repeat soak (`create-soak-fix`) is flat at 86–88 MiB over 10 runs.
+
 ## Not done
 
-- **Benchmarks** of the reviewed port (`main`, now with this branch): not run, by instruction; the sizing for
-  `main` remains unmeasured.
 - **A real Key Vault**: the versioned-secret calls are tested against a stand-in client only.
 - **Java side**: the Java service's rotation and migrations are unchanged (see "Side by side with Java").
 - Enforced token validation compared with Java, KQL in Log Analytics, duplicate deliveries after a partial
