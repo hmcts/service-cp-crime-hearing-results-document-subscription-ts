@@ -83,31 +83,44 @@ export class KeyVaultSecretStore implements SecretStore {
   }
 }
 
+// How many secrets the stub holds. Every create adds one, so an unbounded stub grows for as long as
+// the process runs (about 0.5 KiB a subscription: 12 MiB per 30 s of the create benchmark).
+export const STUB_MAX_SECRETS = 10_000;
+
 // Local and test use only (AZURE_VAULT_ENABLED=false): secrets in memory, versioned like Key Vault's,
-// lost on restart.
+// lost on restart. At most maxSecrets are held: past that the least recently used secret is dropped,
+// and signing for its key then fails as it would for a missing secret.
 export class StubSecretStore implements SecretStore {
   // Per name, its versions in the order written (a Map keeps insertion order); the last is the latest.
+  // The names are kept in order of use, least recent first, so the first is the one to drop.
   private readonly secrets = new Map<string, Map<string, string>>();
 
-  constructor(log: Logger) {
+  constructor(
+    log: Logger,
+    private readonly maxSecrets = STUB_MAX_SECRETS,
+  ) {
     log.warn({ event: 'secrets.stub_in_use', reason: 'AZURE_VAULT_ENABLED=false; not for deployed environments' });
   }
 
   getSecret(name: string, version?: string): Promise<string | undefined> {
-    const versions = this.secrets.get(name);
+    const versions = this.use(name);
     const id = version ?? lastKey(versions);
     return Promise.resolve(id === undefined ? undefined : versions?.get(id));
   }
 
   latestVersion(name: string): Promise<string | undefined> {
-    return Promise.resolve(lastKey(this.secrets.get(name)));
+    return Promise.resolve(lastKey(this.use(name)));
   }
 
   setSecret(name: string, value: string): Promise<string> {
     const version = randomUUID().replaceAll('-', '');
-    const versions = this.secrets.get(name) ?? new Map<string, string>();
+    const versions = this.use(name) ?? new Map<string, string>();
     versions.set(version, value);
     this.secrets.set(name, versions);
+    for (const oldest of this.secrets.keys()) {
+      if (this.secrets.size <= this.maxSecrets) break;
+      this.secrets.delete(oldest);
+    }
     return Promise.resolve(version);
   }
 
@@ -125,6 +138,21 @@ export class StubSecretStore implements SecretStore {
   // The number of readable versions of a secret (for tests: retired ones are gone).
   versionCount(name: string): number {
     return this.secrets.get(name)?.size ?? 0;
+  }
+
+  // The number of secrets held (for tests).
+  get size(): number {
+    return this.secrets.size;
+  }
+
+  // A secret's versions, moved to the most recently used end.
+  private use(name: string): Map<string, string> | undefined {
+    const versions = this.secrets.get(name);
+    if (versions) {
+      this.secrets.delete(name);
+      this.secrets.set(name, versions);
+    }
+    return versions;
   }
 }
 

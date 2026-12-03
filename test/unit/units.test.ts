@@ -97,6 +97,22 @@ describe('versioned secrets', () => {
       0,
     ]);
   });
+
+  // Every create stores a secret; an unbounded stub grew ~12 MiB per 30 s create benchmark run.
+  it('stub: holds at most maxSecrets, dropping the least recently used', async () => {
+    const store = new StubSecretStore(silentLogger(), 3);
+    for (const name of ['a', 'b', 'c']) await store.setSecret(name, name);
+    await store.getSecret('a');
+    await store.setSecret('d', 'd');
+    expect(store.size).toBe(3);
+    expect([await store.getSecret('a'), await store.getSecret('b'), await store.getSecret('d')]).toEqual([
+      'a',
+      undefined,
+      'd',
+    ]);
+    for (let i = 0; i < 1000; i++) await store.setSecret(`k${i}`, 's');
+    expect(store.size).toBe(3);
+  });
 });
 
 describe('queue retries', () => {
