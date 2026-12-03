@@ -1,0 +1,14 @@
+== 2026-12-03T11:21:33Z ts-main create: outside load 0.72 (clear; processes 0.72, user.slice 0.70); 11:21:33 up 42 min,  1 user,  load average: 1.88, 1.50, 0.76
+   top outside: (process list omitted)
+== 2026-12-03T11:21:33Z ts-main create:  11:21:33 up 42 min,  1 user,  load average: 1.88, 1.50, 0.76
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts-main create-r1: outside load 0.71 over 28 s (ok; processes 0.58, user.slice 0.71); (process list omitted)
+   during ts-main create-r2: outside load 0.69 over 28 s (ok; processes 0.57, user.slice 0.69); (process list omitted)
+   during ts-main create-r3: outside load 0.79 over 28 s (ok; processes 0.58, user.slice 0.79); (process list omitted)
+   during ts-main create-r4: outside load 0.67 over 28 s (ok; processes 0.56, user.slice 0.67); (process list omitted)
+   during ts-main create-r5: outside load 0.76 over 28 s (ok; processes 0.55, user.slice 0.76); (process list omitted)
+   during ts-main create-r6: outside load 0.56 over 28 s (ok; processes 0.46, user.slice 0.56); (process list omitted)
+   during ts-main create-r7: outside load 0.69 over 28 s (ok; processes 0.52, user.slice 0.69); (process list omitted)
+   during ts-main create-r8: outside load 0.87 over 28 s (ok; processes 0.58, user.slice 0.87); (process list omitted)
+   during ts-main create-r9: outside load 0.79 over 28 s (ok; processes 0.60, user.slice 0.79); (process list omitted)
+   during ts-main create-r10: outside load 0.80 over 28 s (ok; processes 0.56, user.slice 0.80); (process list omitted)

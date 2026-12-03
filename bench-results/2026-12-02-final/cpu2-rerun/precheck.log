@@ -1,0 +1,7 @@
+== 2026-12-03T04:46:09Z java-fixed get-subscription: outside load 0.03 (clear; processes 0.03, user.slice 0.03); 04:46:09 up 10 days, 10:53,  5 users,  load average: 2.17, 3.37, 5.50
+   top outside: (process list omitted)
+== 2026-12-03T04:46:09Z java-fixed get-subscription:  04:46:09 up 10 days, 10:53,  5 users,  load average: 2.17, 3.37, 5.50
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-oracle unrelated-db 
+   during java-fixed get-subscription-r1: outside load 0.14 over 28 s (ok; processes 0.04, user.slice 0.14); (process list omitted)
+   during java-fixed get-subscription-r2: outside load 0.14 over 28 s (ok; processes 0.04, user.slice 0.14); (process list omitted)
+   during java-fixed get-subscription-r3: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)

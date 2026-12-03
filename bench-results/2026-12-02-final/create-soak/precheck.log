@@ -1,0 +1,28 @@
+== 2026-12-03T05:46:24Z ts create: outside load 0.03 (clear; processes 0.03, user.slice 0.02); 05:46:24 up 10 days, 11:53,  5 users,  load average: 1.93, 3.07, 3.19
+   top outside: (process list omitted)
+== 2026-12-03T05:46:24Z ts create:  05:46:24 up 10 days, 11:53,  5 users,  load average: 1.94, 3.05, 3.18
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-oracle unrelated-db 
+   during ts create-r1: outside load 0.13 over 28 s (ok; processes 0.05, user.slice 0.13); (process list omitted)
+   during ts create-r2: outside load 0.22 over 28 s (ok; processes 0.11, user.slice 0.22); (process list omitted)
+   during ts create-r3: outside load 0.16 over 28 s (ok; processes 0.07, user.slice 0.16); (process list omitted)
+   during ts create-r4: outside load 0.16 over 28 s (ok; processes 0.08, user.slice 0.16); (process list omitted)
+   during ts create-r5: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts create-r6: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts create-r7: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts create-r8: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts create-r9: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts create-r10: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+== 2026-12-03T05:52:49Z ts-main create: outside load 0.02 (clear; processes 0.02, user.slice 0.01); 05:52:49 up 10 days, 12:00,  5 users,  load average: 2.09, 3.01, 3.18
+   top outside: (process list omitted)
+== 2026-12-03T05:52:49Z ts-main create:  05:52:49 up 10 days, 12:00,  5 users,  load average: 2.09, 3.01, 3.18
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db caseman-oracle unrelated-db 
+   during ts-main create-r1: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts-main create-r2: outside load 0.14 over 28 s (ok; processes 0.05, user.slice 0.14); (process list omitted)
+   during ts-main create-r3: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts-main create-r4: outside load 0.14 over 28 s (ok; processes 0.05, user.slice 0.14); (process list omitted)
+   during ts-main create-r5: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts-main create-r6: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts-main create-r7: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts-main create-r8: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts-main create-r9: outside load 0.13 over 28 s (ok; processes 0.04, user.slice 0.13); (process list omitted)
+   during ts-main create-r10: outside load 0.14 over 28 s (ok; processes 0.05, user.slice 0.14); (process list omitted)

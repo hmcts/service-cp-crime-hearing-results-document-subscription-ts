@@ -1,0 +1,22 @@
+/bench-app hrds-java:fixed status=running oom=false exit=0
+/bench-app hrds-java:fixed status=running oom=false exit=0
+/bench-app hrds-java:fixed status=running oom=false exit=0
+/bench-app hrds-java:fixed status=running oom=false exit=0
+/bench-app hrds-java:fixed status=running oom=false exit=0
+/bench-app hrds-java:fixed status=running oom=false exit=0
+/bench-app hrds-java:fixed status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+/bench-app hrds-ts:latest status=running oom=false exit=0
+/bench-app hrds-ts:review-dec02 status=running oom=false exit=0
+/bench-app hrds-ts:review-dec02 status=running oom=false exit=0
+/bench-app hrds-ts:review-dec02 status=running oom=false exit=0
+/bench-app hrds-ts:review-dec02 status=running oom=false exit=0
+/bench-app hrds-ts:review-dec02 status=running oom=false exit=0
+/bench-app hrds-ts:review-dec02 status=running oom=false exit=0
+/bench-app hrds-ts:review-dec02 status=running oom=false exit=0
+

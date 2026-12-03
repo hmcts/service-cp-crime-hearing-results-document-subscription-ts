@@ -1,0 +1,64 @@
+== 2026-12-03T11:27:46Z ts startup: outside load 9.75 (busy, waiting; processes 8.90, user.slice 9.75); 11:27:46 up 48 min,  1 user,  load average: 7.88, 4.73, 2.47
+   top outside: (process list omitted)
+== 2026-12-03T11:28:26Z ts startup: outside load 1.27 (clear; processes 1.26, user.slice 1.27); 11:28:26 up 49 min,  1 user,  load average: 5.44, 4.56, 2.52
+   top outside: (process list omitted)
+== 2026-12-03T11:29:27Z ts health: outside load 3.51 (busy, waiting; processes 2.83, user.slice 3.51); 11:29:27 up 50 min,  1 user,  load average: 3.95, 4.30, 2.56
+   top outside: (process list omitted)
+== 2026-12-03T11:30:08Z ts health: outside load 1.20 (clear; processes 1.20, user.slice 1.18); 11:30:08 up 51 min,  1 user,  load average: 2.02, 3.76, 2.45
+   top outside: (process list omitted)
+== 2026-12-03T11:30:08Z ts health:  11:30:08 up 51 min,  1 user,  load average: 2.02, 3.76, 2.45
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts health-r1: outside load 0.88 over 28 s (ok; processes 0.73, user.slice 0.88); (process list omitted)
+   during ts health-r2: outside load 0.85 over 28 s (ok; processes 0.69, user.slice 0.85); (process list omitted)
+   during ts health-r3: outside load 1.00 over 28 s (ok; processes 0.75, user.slice 1.00); (process list omitted)
+== 2026-12-03T11:32:20Z ts event-types: outside load 1.42 (clear; processes 1.42, user.slice 1.41); 11:32:20 up 53 min,  1 user,  load average: 3.82, 3.77, 2.62
+   top outside: (process list omitted)
+== 2026-12-03T11:32:20Z ts event-types:  11:32:20 up 53 min,  1 user,  load average: 3.82, 3.77, 2.62
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts event-types-r1: outside load 1.48 over 28 s (ok; processes 1.39, user.slice 1.48); (process list omitted)
+   during ts event-types-r2: outside load 1.24 over 28 s (ok; processes 1.16, user.slice 1.24); (process list omitted)
+   during ts event-types-r3: outside load 0.86 over 28 s (ok; processes 0.78, user.slice 0.86); (process list omitted)
+== 2026-12-03T11:34:34Z ts get-subscription: outside load 0.85 (clear; processes 0.85, user.slice 0.82); 11:34:34 up 55 min,  1 user,  load average: 3.73, 3.98, 2.87
+   top outside: (process list omitted)
+== 2026-12-03T11:34:34Z ts get-subscription:  11:34:34 up 55 min,  1 user,  load average: 3.73, 3.98, 2.87
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts get-subscription-r1: outside load 0.90 over 28 s (ok; processes 0.82, user.slice 0.90); (process list omitted)
+   during ts get-subscription-r2: outside load 1.17 over 28 s (ok; processes 0.82, user.slice 1.17); (process list omitted)
+   during ts get-subscription-r3: outside load 1.10 over 28 s (ok; processes 1.02, user.slice 1.10); (process list omitted)
+== 2026-12-03T11:36:48Z ts create: outside load 0.97 (clear; processes 0.97, user.slice 0.95); 11:36:48 up 57 min,  1 user,  load average: 4.72, 4.39, 3.18
+   top outside: (process list omitted)
+== 2026-12-03T11:36:48Z ts create:  11:36:48 up 57 min,  1 user,  load average: 4.72, 4.39, 3.18
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts create-r1: outside load 1.03 over 28 s (ok; processes 0.95, user.slice 1.03); (process list omitted)
+   during ts create-r2: outside load 0.99 over 28 s (ok; processes 0.90, user.slice 0.99); (process list omitted)
+   during ts create-r3: outside load 0.84 over 28 s (ok; processes 0.75, user.slice 0.84); (process list omitted)
+== 2026-12-03T11:39:25Z ts-main startup: outside load 1.04 (clear; processes 1.04, user.slice 1.00); 11:39:25 up  1:00,  1 user,  load average: 3.01, 4.24, 3.34
+   top outside: (process list omitted)
+== 2026-12-03T11:40:24Z ts-main health: outside load 1.25 (clear; processes 1.25, user.slice 1.23); 11:40:24 up  1:01,  1 user,  load average: 2.79, 3.93, 3.29
+   top outside: (process list omitted)
+== 2026-12-03T11:40:24Z ts-main health:  11:40:24 up  1:01,  1 user,  load average: 2.79, 3.93, 3.29
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts-main health-r1: outside load 1.30 over 28 s (ok; processes 1.22, user.slice 1.30); (process list omitted)
+   during ts-main health-r2: outside load 1.08 over 28 s (ok; processes 1.00, user.slice 1.08); (process list omitted)
+   during ts-main health-r3: outside load 0.82 over 28 s (ok; processes 0.73, user.slice 0.82); (process list omitted)
+== 2026-12-03T11:42:37Z ts-main event-types: outside load 0.45 (clear; processes 0.45, user.slice 0.43); 11:42:37 up  1:03,  1 user,  load average: 2.62, 3.54, 3.23
+   top outside: (process list omitted)
+== 2026-12-03T11:42:37Z ts-main event-types:  11:42:38 up  1:03,  1 user,  load average: 2.62, 3.54, 3.23
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts-main event-types-r1: outside load 0.52 over 28 s (ok; processes 0.43, user.slice 0.52); (process list omitted)
+   during ts-main event-types-r2: outside load 0.87 over 28 s (ok; processes 0.79, user.slice 0.87); (process list omitted)
+   during ts-main event-types-r3: outside load 0.25 over 28 s (ok; processes 0.16, user.slice 0.25); (process list omitted)
+== 2026-12-03T11:44:50Z ts-main get-subscription: outside load 0.14 (clear; processes 0.14, user.slice 0.14); 11:44:50 up  1:05,  1 user,  load average: 2.49, 3.24, 3.16
+   top outside: (process list omitted)
+== 2026-12-03T11:44:51Z ts-main get-subscription:  11:44:51 up  1:05,  1 user,  load average: 2.49, 3.24, 3.16
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts-main get-subscription-r1: outside load 0.95 over 28 s (ok; processes 0.91, user.slice 0.95); (process list omitted)
+   during ts-main get-subscription-r2: outside load 0.90 over 28 s (ok; processes 0.72, user.slice 0.90); (process list omitted)
+   during ts-main get-subscription-r3: outside load 0.29 over 28 s (ok; processes 0.20, user.slice 0.29); (process list omitted)
+== 2026-12-03T11:47:03Z ts-main create: outside load 0.24 (clear; processes 0.24, user.slice 0.24); 11:47:03 up  1:08,  1 user,  load average: 4.02, 3.80, 3.40
+   top outside: (process list omitted)
+== 2026-12-03T11:47:04Z ts-main create:  11:47:04 up  1:08,  1 user,  load average: 4.02, 3.80, 3.40
+bench-app hrds-artemis hrds-wiremock hrds-servicebus hrds-sqledge hrds-db unrelated-db 
+   during ts-main create-r1: outside load 1.43 over 28 s (ok; processes 1.35, user.slice 1.43); (process list omitted)
+   during ts-main create-r2: outside load 1.22 over 28 s (ok; processes 1.14, user.slice 1.22); (process list omitted)
+   during ts-main create-r3: outside load 1.36 over 28 s (ok; processes 1.08, user.slice 1.36); (process list omitted)
