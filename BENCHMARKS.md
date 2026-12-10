@@ -11,7 +11,7 @@
 Run with `scripts/benchmark.sh` and `scripts/doc-memory/docmem.py`. Raw results, the exact commands and the load
 record are in [`bench-results/2026-11-19-linux`](bench-results/2026-11-19-linux/README.md).
 
-- **TS:** `hrds-ts:latest` at 981da15 (Node 22.23.5).
+- **TS:** `hrds-ts:latest` at c694f07 (Node 22.23.5).
 - **Java:** `hrds-java:fixed`, c8b083f plus [`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch)
   (OpenJDK 25).
 - **Machine:** Linux amd64 workstation (6 cores, 12 threads), 62 GiB, Linux 7.0, Docker 29, cgroup v2, with a desktop in
@@ -34,7 +34,7 @@ measured (below).
 
 ### MS05 review branch (`ms05-review`): not yet measured
 
-The figures on this page are for the like-for-like port (981da15, now `parity`). `ms05-review` changes the error bodies, the audit order of a
+The figures on this page are for the like-for-like port (c694f07, now `parity`). `ms05-review` changes the error bodies, the audit order of a
 blocking write, UUID and timestamp parsing and the inbound document id, none of which the HTTP scenarios or the
 document downloads exercise heavily, but it has not been benchmarked. To measure it with the same harness, in a quiet
 session, build the image and run the same commands with `hrds-ts:ms05` (see

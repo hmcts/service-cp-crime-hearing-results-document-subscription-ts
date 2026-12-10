@@ -10,8 +10,8 @@ BENCHMARKS.md).
 
 | Directory | What |
 |---|---|
-| `2026-11-19-linux/` | **Current.** Linux re-run at 981da15 with `hrds-java:fixed`: throughput at 1 and 2 CPUs (3 repetitions, pinned), Java with a 180 s warm-up, repeats, and the document-download memory test. See its README. |
-| `superseded-2026-11-18-6e5f6c5/` | A stopped run at 6e5f6c5, superseded by code changes; not to be used. |
+| `2026-11-19-linux/` | **Current.** Linux re-run at c694f07 with `hrds-java:fixed`: throughput at 1 and 2 CPUs (3 repetitions, pinned), Java with a 180 s warm-up, repeats, and the document-download memory test. See its README. |
+| `superseded-2026-11-18-6e5f6c5/` | A stopped run at ec9047d, superseded by code changes; not to be used. |
 | `20261027-cpu1`, `20261027-cpu2` | The reported run: Java original, Java fixed and TS, `--memory 1g`, 1 and 2 CPUs |
 | `20261027-cpu1.log`, `20261027-cpu2.log` | Console output of those runs |
 | `queue-flow/` | 10 events per service through the queues to signed callbacks (`java-original`, `java-fixed`, `ts`); `rerun-java-original` and `rerun-ts`, a second pair after the review fixes |

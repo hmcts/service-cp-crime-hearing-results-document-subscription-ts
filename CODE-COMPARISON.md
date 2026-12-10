@@ -1,7 +1,7 @@
 # Java vs TypeScript: code size, tests and coverage
 
 > **Branch labels.** Written before 1 December 2026. Where this page says `main` for the TypeScript port it means
-> the like-for-like port at 2bdf021, now the **`parity`** branch; today's `main` is the reviewed port
+> the like-for-like port at 9cbeb4d, now the **`parity`** branch; today's `main` is the reviewed port
 > ([CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md), [REVIEW-DEC02.md](REVIEW-DEC02.md)). Java's `main` (c8b083f)
 > means the Java repository's branch.
 
@@ -11,7 +11,7 @@ below in any material way). TS figures re-measured on 2026-11-19, after the thir
 section "Found by the third review" below). Performance figures are in [BENCHMARKS.md](BENCHMARKS.md).
 
 On `ms05-review` (the MS05 code review applied) the production code is 3,405 lines against 3,515 on `parity` at
-2bdf021 (both measured on 30 Nov 2026), and there are 295 tests against 280: see [MS05-REVIEW.md](MS05-REVIEW.md).
+9cbeb4d (both measured on 30 Nov 2026), and there are 295 tests against 280: see [MS05-REVIEW.md](MS05-REVIEW.md).
 That branch drops the `UUID.fromString` port, the epoch-seconds half of `time.ts` and the number-source JSON parser
 from "What parity costs" below. The figures on this page are for `parity` (then `main`).
 
@@ -96,7 +96,7 @@ branches.
 ## Scenarios
 
 Tests by area. Java counts are the original service's (c8b083f) executed tests from the JUnit reports, so
-382 of its 383; TS counts from Vitest, after the third review (in brackets: at e785324, before the
+382 of its 383; TS counts from Vitest, after the third review (in brackets: at 48d5188, before the
 companion review's 15 tests and the third review's 49).
 
 | Area | Java | TS |
@@ -230,7 +230,7 @@ through the queues.
 
 ## Found by the companion review
 
-A companion review (2026-11-18, at e785324) added five findings and two corrections. Java's
+A companion review (2026-11-18, at 48d5188) added five findings and two corrections. Java's
 behaviour was checked on this stack before anything changed:
 
 - **A committed write answered 403 (F01).** Kept as Java does it, at the service's decision, and
@@ -273,14 +273,14 @@ behaviour was checked on this stack before anything changed:
 
 ## Found by the third review
 
-A third review (written against e785324) listed 32 points on the TS code itself. The decision was
+A third review (written against 48d5188) listed 32 points on the TS code itself. The decision was
 to keep exact parity with Java, so every change below leaves what a client, the database, the
 queues, the audit messages and the dashboards' log lines see as it was. The parity check matched
 before and after (56/56 against both Java images). Commits are on `companion-review-fixes`.
 
 Fixed:
 
-- **Log injection (#15, 4249f92).** The tracing hook still stores and echoes `X-Correlation-Id` as
+- **Log injection (#15, 2fc79e6).** The tracing hook still stores and echoes `X-Correlation-Id` as
   received, as Java's `TracingFilter` does (normalising it would change the echoed header and the
   logs' correlation field). CR and LF are instead replaced in every log message that carries
   request text: the outbound call line, the error handler's line (an invalid path id or header),
@@ -288,38 +288,38 @@ Fixed:
   itself refuses a header line broken by CR LF with 400; `log-injection.test.ts` shows that, and
   that a value which gets past it (through `inject()`), a `%0d%0a` path id, a CR LF event type and
   an outbound call each log one line.
-- **Orphaned secret (#17, d43ea10).** If a create's transaction fails after its secret is written,
+- **Orphaned secret (#17, e84afb3).** If a create's transaction fails after its secret is written,
   the secret is deleted on a best-effort basis and the outcome logged; the original error still
   answers. Key Vault's delete is soft (recoverable for the vault's retention).
-- **JWKS failures (#19, 4f9ae3e).** Each failed fetch was already logged; it is now also counted,
+- **JWKS failures (#19, ac239f5).** Each failed fetch was already logged; it is now also counted,
   `cp_auth_jwks_fetch_failure_total{outcome="served_stale"|"no_keys"}`. Auth outcomes unchanged.
-- **Shutdown (#21, 58f77b9).** Each cleanup that fails is logged by name and the process exits 1.
-- **ROLLBACK guard (#22, 7f44062).** A failed ROLLBACK, or a failed advisory unlock, is logged and
+- **Shutdown (#21, 8acadbc).** Each cleanup that fails is logged by name and the process exits 1.
+- **ROLLBACK guard (#22, b749a40).** A failed ROLLBACK, or a failed advisory unlock, is logged and
   no longer replaces the migration's error; a connection whose unlock failed is closed, not pooled.
-- **TLS host check (#24, f932847).** Kept, as the Java library does it; a security note at
+- **TLS host check (#24, eac7d8e).** Kept, as the Java library does it; a security note at
   `tlsOptions()` and in the README's known issues.
-- **Defaults and secrets (#25, a631d99).** Configuration errors no longer repeat a URL or JDBC URL,
+- **Defaults and secrets (#25, 34dd423).** Configuration errors no longer repeat a URL or JDBC URL,
   which can carry a password; no log line carries a connection string (tested from start-up to
   shutdown).
-- **Magic numbers (#10, ca60636).** Named constants, each with its Java origin.
-- **Start-up and shutdown tests (#28, 58f77b9, c0c3c7e).** `server.ts` is split (#2) so that the
+- **Magic numbers (#10, c3eb58f).** Named constants, each with its Java origin.
+- **Start-up and shutdown tests (#28, 8acadbc, b87e6f6).** `server.ts` is split (#2) so that the
   order (migrations, Service Bus, jobs, HTTP), SIGTERM and SIGINT, failed cleanups, failed
   start-up and uncaught errors are tested with a stand-in process, and the real `bootstrap()` runs
-  from an empty database to SIGTERM. The SIGTERM test found a real fault (93646e8): a keep-alive
+  from an empty database to SIGTERM. The SIGTERM test found a real fault (037a7b1): a keep-alive
   connection whose request was in flight at SIGTERM stayed open for Fastify's 72 s keep-alive
   timeout after the request finished, so the shutdown outlasted a 30 s grace period. Responses sent
   during shutdown now carry `Connection: close`.
-- **Log-line contract test (3955b35)**, as described under Scenarios. It found that the port never
+- **Log-line contract test (943c5c1)**, as described under Scenarios. It found that the port never
   wrote Java's `processInboundEvent ... eventType:...` lines, which the outbound-events-by-type
-  dashboard counts (empty for a TS pod), nor `getMaterialMetadata`; both are now written (bf54200),
+  dashboard counts (empty for a TS pod), nor `getMaterialMetadata`; both are now written (d2ea263),
   with the inbound stage's lines under Java's class names.
 
 Refactors, behaviour unchanged: `app.ts` split into body handling, the three hooks, error mapping
-and route registration (#1, 971693a); `server.ts` into `bootstrap()`, `createService()` and
+and route registration (#1, c188607); `server.ts` into `bootstrap()`, `createService()` and
 `signals.ts` (#2, 0549512); tests in `test/unit` and `test/integration` as two Vitest projects, with
-a setup file and one shared silent logger (#11, #29, #30, dea6e38); table types in
-`src/db/schema.ts` (#18, f2fa2a2); `optional()` for the DTOs' optional fields (#12, b263a9b); one
-typed `DEFAULTS` object for the configuration (#26, 9badbc2).
+a setup file and one shared silent logger (#11, #29, #30, 1975234); table types in
+`src/db/schema.ts` (#18, 0bdb906); `optional()` for the DTOs' optional fields (#12, 916c17b); one
+typed `DEFAULTS` object for the configuration (#26, 5de63ba).
 
 Considered, not done: a module-per-feature layout (#3). With four route files and five services
 the flat layout is still easy to navigate; it is a call for a larger codebase.
@@ -355,7 +355,7 @@ exist only to match Java.
 | 23 | Move `StubSecretStore` out of production code | `SecretStoreServiceStubImpl` is in Java's main code, chosen by `vault.enabled=false` in `VaultServiceConfiguration`, with one secret shared by every key id | The stack, the smoke check and CI run the image with `AZURE_VAULT_ENABLED=false`; without the stub in the image they would need Key Vault, and runs would no longer compare like with like | 17 |
 | 27 | Hot-reloaded configuration | Read once at start-up (`@Value`; the Spring Cloud BOM is imported but nothing uses `@RefreshScope`) | Nothing for parity, but a running TS pod would change behaviour where a Java pod would not | 0 |
 | 31 | Change the delay of the existing message instead of re-queuing | Catches the failure and sends a new scheduled message with `failureCount + 1` (`clientService.queueMessage`), letting the delivery complete | Not possible: neither Service Bus SDK can change a received message's scheduled time. Abandoning redelivers at once (and, with `maxDeliveryCount` 1, dead-letters), deferring has no delay, and scheduling only creates new messages. The envelope is a few kilobytes, re-queued at most 108 times over many hours | 0 |
-| 32 | Stream responses in `HttpClient` | The RestTemplates read whole bodies; the download into a `byte[]` | The download already streams (c8a8c1c). `send()` reads small JSON and text (Material metadata, the content URL, callback replies), which have to be whole to parse. A chunked document is read whole so that the response carries the Content-Length Java sends | 11 (the chunked read) |
+| 32 | Stream responses in `HttpClient` | The RestTemplates read whole bodies; the download into a `byte[]` | The download already streams (50c4d81). `send()` reads small JSON and text (Material metadata, the content URL, callback replies), which have to be whole to parse. A chunked document is read whole so that the response carries the Content-Length Java sends | 11 (the chunked read) |
 | | **Total** | | | **610**, 18% of the 3,473 production lines; about 575 if `validation.ts` is counted net of a schema |
 
 ## Re-running

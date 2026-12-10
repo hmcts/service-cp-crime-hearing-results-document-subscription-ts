@@ -11,13 +11,13 @@ measured before then is kept under "Superseded: before the restart", with the re
 | Label | Image | Code |
 |---|---|---|
 | `java-fixed` (Java) | `hrds-java:fixed` (`sha256:b4c8ef30acc5…`), OpenJDK 25 | c8b083f + `java-fix/pooled-clients.patch` |
-| `ts` (TS parity) | `hrds-ts:latest` (`sha256:ddc8f599f6e0…`), Node 22.23.5 | branch `parity`, 2bdf021 (service code 981da15): the like-for-like port |
-| `ts-main` (TS main, final) | `hrds-ts:fix-create-leak` (`sha256:bc914992d07f…`, built 3 Dec 11:20 UTC), Node 22.23.5 | `main`, 0fe010b: every code review applied (see [REVIEW-DEC02.md](../../REVIEW-DEC02.md), [IDIOMATIC.md](../../IDIOMATIC.md)) and the stub secret store bounded (below) |
-| `ts-main` (TS main, before the fix) | `hrds-ts:review-dec02` (`sha256:70619bb48c71…`), Node 22.23.5 | `main`, 5b421f4: the same without the stub fix. Used in the superseded sets, the first create soak and doc-memory |
+| `ts` (TS parity) | `hrds-ts:latest` (`sha256:ddc8f599f6e0…`), Node 22.23.5 | branch `parity`, 9cbeb4d (service code c694f07): the like-for-like port |
+| `ts-main` (TS main, final) | `hrds-ts:fix-create-leak` (`sha256:bc914992d07f…`, built 3 Dec 11:20 UTC), Node 22.23.5 | `main`, b1c6f2f: every code review applied (see [REVIEW-DEC02.md](../../REVIEW-DEC02.md), [IDIOMATIC.md](../../IDIOMATIC.md)) and the stub secret store bounded (below) |
+| `ts-main` (TS main, before the fix) | `hrds-ts:review-dec02` (`sha256:70619bb48c71…`), Node 22.23.5 | `main`, df0f257: the same without the stub fix. Used in the superseded sets, the first create soak and doc-memory |
 
 TS parity is the same image as `ts` in the 30 November session. TS parity and TS main are reported separately
-throughout; neither stands in for the other. 0fe010b changes only `src/platform/secrets/secret-store.ts` (the
-in-memory store used when `AZURE_VAULT_ENABLED=false`) and a unit test against 5b421f4; 3df9ea8 adds the note in
+throughout; neither stands in for the other. b1c6f2f changes only `src/platform/secrets/secret-store.ts` (the
+in-memory store used when `AZURE_VAULT_ENABLED=false`) and a unit test against df0f257; 33a7ded adds the note in
 REVIEW-DEC02.md.
 
 ## Sessions
@@ -115,7 +115,7 @@ before the restart (+8–9%).
 ### Document-download memory (2 CPUs, 10 MiB document, median of 3 (min–max), MiB)
 
 Not re-run after the restart: from `doc-memory` (2 December, 19:56–20:23 UTC). **Its TS main column is the
-`review-dec02` image (5b421f4, before the fix).** The fix changes only the stub secret store, which a download does
+`review-dec02` image (df0f257, before the fix).** The fix changes only the stub secret store, which a download does
 not use, so the download path measured is the one in the final image.
 
 Memory above idle (`memory.peak` less idle):
@@ -202,8 +202,8 @@ benchmarks). With versioned secrets (REVIEW-DEC02.md) every created subscription
 stub kept every one for the life of the process, about 0.5 KiB each. Parity's stub, like Java's, holds one shared
 secret. Deployments with Key Vault are not affected: secrets are not held in the process there.
 
-**Fix,** on `main`: 0fe010b bounds the stub at 10,000 secrets and drops the least recently used, with a unit test;
-3df9ea8 records it in REVIEW-DEC02.md. Tests 343 (335 run, 8 skipped by configuration); lint, type check and format
+**Fix,** on `main`: b1c6f2f bounds the stub at 10,000 secrets and drops the least recently used, with a unit test;
+33a7ded records it in REVIEW-DEC02.md. Tests 343 (335 run, 8 skipped by configuration); lint, type check and format
 clean; hosted CI green on `main` (run 47103106226). Image `hrds-ts:fix-create-leak`.
 
 **Repeat soak** (`create-soak-fix`, 3 Dec 11:21–11:27 UTC, after the restart; outside load 0.56–0.87 during the runs):

@@ -6,7 +6,7 @@
 > results, the behaviour differences from Java and the test and size figures are in
 > [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md); the 19 Nov items in detail in
 > [IDIOMATIC.md](IDIOMATIC.md) and the MS05 items in [MS05-REVIEW.md](MS05-REVIEW.md). `parity` is
-> the like-for-like port (`2bdf021`, also tagged `pre-review-main`). Much of the rest of this README
+> the like-for-like port (`9cbeb4d`, also tagged `pre-review-main`). Much of the rest of this README
 > describes the parity port; where it names files (`src/validation.ts`, `src/time.ts`, `src/uuid.ts`,
 > `src/http/...`) or Java-identical behaviour, IDIOMATIC.md says what replaced them, and the
 > "Deliberate differences" below are those of `main`. The 1 December review's two findings (secret
@@ -307,7 +307,7 @@ kept as [`java-fix/pooled-clients.patch`](java-fix/pooled-clients.patch).
 ## Benchmarks and code comparison
 
 See [BENCHMARKS.md](BENCHMARKS.md) and [CODE-COMPARISON.md](CODE-COMPARISON.md). Pod sizing for the
-tested worst case (25 concurrent 10 MiB downloads): for `parity` (measured at 981da15, when it was
+tested worst case (25 concurrent 10 MiB downloads): for `parity` (measured at c694f07, when it was
 `main`) a **100 Mi request and 720 Mi limit**
 (768 Mi / 1,344 Mi for Java; about 230 Mi if Material always declares the document's length); the
 128 MiB figure in earlier reports is superseded. `idiomatic` streams chunked documents, which brings
