@@ -7,7 +7,7 @@ One same-session comparison of three images, by the method of [`2026-11-19-linux
 | Label | Image | Code |
 |---|---|---|
 | `java-fixed` | `hrds-java:fixed` (`sha256:b4c8ef30acc5…`), OpenJDK 25 | c8b083f + `java-fix/pooled-clients.patch` |
-| `ts` (without the review) | `hrds-ts:latest` (`sha256:ddc8f599f6e0…`), Node 22.23.5 | c694f07 (`main` / `companion-review-fixes`) |
+| `ts` (without the review) | `hrds-ts:latest` (`sha256:ddc8f599f6e0…`), Node 22.23.5 | b60532f (`main` / `companion-review-fixes`) |
 | `ts-ms05` (with the review) | `hrds-ts:ms05` (`sha256:5128e97c9aba…`) | `ms05-review` (see [MS05-REVIEW.md](../../MS05-REVIEW.md)) |
 
 ## Method
@@ -18,8 +18,8 @@ One same-session comparison of three images, by the method of [`2026-11-19-linux
 - 5 timed starts per image after one unmeasured start (migrations); per scenario one 30 s warm-up and 3 measured 30 s
   runs; Java also with a 180 s warm-up. Memory from the container's cgroup (`memory.current` less `inactive_file`,
   and `memory.peak`).
-- Load gate `scripts/loadcheck.py` at the `169d340` version (also counts user.slice CPU), brought onto `ms05-review`
-  in `dab3589`; before the start-ups, each scenario and each doc-memory case, and during each measured run.
+- Load gate `scripts/loadcheck.py` at the `77ce68d` version (also counts user.slice CPU), brought onto `ms05-review`
+  in `8aff5b2`; before the start-ups, each scenario and each doc-memory case, and during each measured run.
 - Doc memory: `scripts/doc-memory/docmem.py`, 2 CPUs on 4,5, `--memory 2g`, 10 MiB PDF (`bench-pdfs/doc-10m.pdf`,
   10,434,549 bytes) declared and chunked, 10 and 25 concurrent clients on 2,3,8,9 at 2 MiB/s, 3 repetitions, for
   **all three** images (BENCHMARKS.md lists only `ts-ms05`; the other two were added for a same-session comparison).

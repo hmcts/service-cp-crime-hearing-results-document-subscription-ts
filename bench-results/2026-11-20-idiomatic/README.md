@@ -8,7 +8,7 @@ Summarised in [IDIOMATIC.md](../../IDIOMATIC.md). Same machine, scripts, pinning
 | | Commit | Image |
 |---|---|---|
 | Idiomatic TS | `idiomatic` at 1605925 (later commits change only scripts, results and documents) | `hrds-ts:idiomatic`, `sha256:6d9410100e48…`, Node 22 |
-| Parity TS (control) | c694f07 (`companion-review-fixes`) | `hrds-ts:latest`, `sha256:ddc8f599f6e0…` (the 2026-11-19 image) |
+| Parity TS (control) | b60532f (`companion-review-fixes`) | `hrds-ts:latest`, `sha256:ddc8f599f6e0…` (the 2026-11-19 image) |
 | Java fixed | c8b083f + `java-fix/pooled-clients.patch` | `hrds-java:fixed`, `sha256:b4c8ef30acc5…` (the 2026-11-19 image) |
 | Java original (parity check only) | c8b083f | `hrds-java:original`, `sha256:f829e6a8bc61…` |
 
@@ -42,7 +42,7 @@ reported the outside load as 0.2–1.0 throughout, because it samples per-proces
 and end of its window and so never sees a process that starts and exits inside it. The idiomatic
 image's repetitions spread by 13–37% and the parity control's by up to 31%. The run was stopped,
 `loadcheck.py` now also measures the CPU time of the desktop session's cgroup (`user.slice`) over the
-window and gates on the larger figure (169d340), and everything was run again. In the second attempt
+window and gates on the larger figure (77ce68d), and everything was run again. In the second attempt
 the gate held the first start-ups back for about 1.5 minutes until the encodes paused (`busy,
 waiting` in `cpu1/precheck.log`); nothing was skipped and no measured run was LOADED (outside load during runs 0.1–0.6).
 

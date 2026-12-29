@@ -1,12 +1,12 @@
 # Response to the 1 December 2026 review
 
 Review: *MS05 / COE02: TypeScript medium POC code review* (reviewed 23 November, revalidated 1 December 2026),
-of `main` at `a448b6c`. This branch, `review-dec02`, is `main` with its two remaining findings fixed and the
+of `main` at `7f9ce30`. This branch, `review-dec02`, is `main` with its two remaining findings fixed and the
 documentation corrected. Work done on 2 December 2026 in one session on the local stack; nothing here is a
 performance figure (benchmarks are re-run separately, later).
 
 Branches, as everywhere in this repository from 1 December: **`main`** is the reviewed port (every code review
-applied, formerly `code-review`); **`parity`** is the like-for-like port of the Java service (9cbeb4d, tagged
+applied, formerly `code-review`); **`parity`** is the like-for-like port of the Java service (3d10720, tagged
 `pre-review-main`). Older results folders keep the labels they were recorded with; see "Labels in older
 documents" below.
 
@@ -14,8 +14,8 @@ documents" below.
 
 | Review finding | What was done | Commit | Evidence |
 |---|---|---|---|
-| **High: a failed secret-rotation transaction can replace the client's secret** | Versioned secrets. A rotation writes the new secret as a new version and switches `client_hmac.secret_version` (new, V1.017) to it inside its transaction; signing reads the version the database names, so the old secret stays active until the commit, whatever fails. The replaced version is retired after the commit (best effort, 5 s bound). Concurrent rotations serialise on a row lock. Design below | f92e3c0 | `test/integration/subscriptions.test.ts`, "secret rotation across the database and the secret store" (12 tests), including the review's late-failure probe; Key Vault adapter: `test/unit/units.test.ts`, "versioned secrets"; the built image: `parity-results/20261202-review-dec02/image-rotation-check.txt` |
-| **Medium: the upstream error-body limit does not bound memory use** | `readErrorBody` reads at most `ERROR_BODY_LIMIT` (2,048) bytes from the stream, drops a UTF-8 character the limit cuts, then destroys the stream, so the rest is never received (undici closes the connection instead of draining it). A body that fails part way keeps what arrived. The status is kept, so retry classification is unchanged. IDIOMATIC.md item 32 corrected | 7836fdc | `test/unit/units.test.ts`, "error response bodies": a 50 MiB chunked 500 and 400, written 64 KiB at a time under back-pressure, are cut off by the client after 2 KiB; the server sees the connection close with less than 16 MiB written (socket buffers), where the previous code received all 50 MiB (the test fails on a448b6c's client: checked). Plus multi-byte cuts at the limit and across chunks, and a body that fails part way |
+| **High: a failed secret-rotation transaction can replace the client's secret** | Versioned secrets. A rotation writes the new secret as a new version and switches `client_hmac.secret_version` (new, V1.017) to it inside its transaction; signing reads the version the database names, so the old secret stays active until the commit, whatever fails. The replaced version is retired after the commit (best effort, 5 s bound). Concurrent rotations serialise on a row lock. Design below | 422437e | `test/integration/subscriptions.test.ts`, "secret rotation across the database and the secret store" (12 tests), including the review's late-failure probe; Key Vault adapter: `test/unit/units.test.ts`, "versioned secrets"; the built image: `parity-results/20261202-review-dec02/image-rotation-check.txt` |
+| **Medium: the upstream error-body limit does not bound memory use** | `readErrorBody` reads at most `ERROR_BODY_LIMIT` (2,048) bytes from the stream, drops a UTF-8 character the limit cuts, then destroys the stream, so the rest is never received (undici closes the connection instead of draining it). A body that fails part way keeps what arrived. The status is kept, so retry classification is unchanged. IDIOMATIC.md item 32 corrected | 5bc3774 | `test/unit/units.test.ts`, "error response bodies": a 50 MiB chunked 500 and 400, written 64 KiB at a time under back-pressure, are cut off by the client after 2 KiB; the server sees the connection close with less than 16 MiB written (socket buffers), where the previous code received all 50 MiB (the test fails on 7f9ce30's client: checked). Plus multi-byte cuts at the limit and across chunks, and a body that fails part way |
 | Some older passages still use `main` to mean the previous version | README, BENCHMARKS, CODE-COMPARISON, CODE-REVIEW-COMBINED, MS05-REVIEW and `bench-results/README.md` now say `parity` for the like-for-like port, or carry a note where a historic section keeps its original label | this commit | the documents |
 | Known risks: duplicate deliveries after a partial fan-out; about 3 s delay with the audit broker down | Unchanged; still documented in the README, "Known issues in both services" | — | — |
 | Keep the parity branch's comparison results separate from the latest `main` | The parity harness was re-run for this branch (below) and recorded separately; no earlier result is attributed to it | — | `parity-results/20261202-review-dec02/` |
@@ -132,8 +132,8 @@ its queues created by `stack/run-ts.sh`, WireMock), Node 22.22.1.
 | `rm -rf node_modules && npm ci` | clean |
 | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build` | all clean |
 | `npm audit --omit=dev` and the full `npm audit` | 0 vulnerabilities each (point-in-time) |
-| Full suite with coverage, `TEST_ARTEMIS_HOST=localhost TEST_SERVICE_BUS=1 TEST_REQUIRE=certs,artemis,service-bus` | **342 passed, nothing skipped**, 18 files (161 unit, 181 integration; a448b6c had 322: 153 / 169) |
-| Coverage, statements / branches / functions / lines | **93.54 / 89.14 / 93.51 / 95.34 %** (a448b6c: 92.93 / 88.24 / 92.45 / 94.73 %). Log: `parity-results/20261202-review-dec02/coverage-review-dec02.log` |
+| Full suite with coverage, `TEST_ARTEMIS_HOST=localhost TEST_SERVICE_BUS=1 TEST_REQUIRE=certs,artemis,service-bus` | **342 passed, nothing skipped**, 18 files (161 unit, 181 integration; 7f9ce30 had 322: 153 / 169) |
+| Coverage, statements / branches / functions / lines | **93.54 / 89.14 / 93.51 / 95.34 %** (7f9ce30: 92.93 / 88.24 / 92.45 / 94.73 %). Log: `parity-results/20261202-review-dec02/coverage-review-dec02.log` |
 | `docker build -t hrds-ts:review-dec02 .` | built, `sha256:70619bb48c71...`; non-root user `node` |
 | Trivy 0.76.2, as in CI (`--severity HIGH,CRITICAL --ignore-unfixed`) | 0 findings (`trivy-review-dec02.txt`). The first hosted run of this branch failed this step on 7 Alpine advisories published since 1 December (busybox CVE-2026-140044; OpenSSL CVE-2026-107494, CVE-2026-124709), fixed in Alpine but not yet in `node:22-alpine`; the Dockerfile now runs `apk upgrade --no-cache` in the runtime stage |
 | `scripts/smoke-image.sh hrds-ts:review-dec02` | healthy; event types, create and read back, audited (`smoke-image.txt`) |
@@ -142,7 +142,7 @@ its queues created by `stack/run-ts.sh`, WireMock), Node 22.22.1.
 ### Parity with Java
 
 `scripts/parity-check.ts` against `hrds-java:fixed` (c8b083f plus the pooled-client patch, which does not
-change responses) on 4551, with `hrds-ts:code-review` (the reviewed port as of a448b6c) as a control and then
+change responses) on 4551, with `hrds-ts:code-review` (the reviewed port as of 7f9ce30) as a control and then
 `hrds-ts:review-dec02` on 4552, fresh databases for each, one session (the parity and queue-flow runs used the
 first build of this branch, `sha256:21ef87bf0c8a...`, with the same `src`; the rebuild only upgraded Alpine
 packages, and the smoke and rotation checks were repeated on it):
@@ -172,11 +172,11 @@ The workflow now also runs on pushes to `review-dec02`.
 
 | Run | Commit | Event | Jobs |
 |---|---|---|---|
-| 46883053174, 46883077231 | fc8e97f | push; workflow_dispatch | build ✔, service-bus-smoke ✔, service-bus ✔ (dispatch), **image ✘**: Trivy found 7 fixable high Alpine advisories in the base image (busybox, OpenSSL) published since 1 December. A real failure, not a flake; fixed in 6433ff2 |
-| 46884216561 | 6433ff2 | push | build ✔ (336 passed, the 6 Service Bus tests skipped as designed in this job), image ✔ (build, `smoke-image.sh`, Trivy clean), service-bus-smoke ✔ (6 passed), service-bus not run (push) |
-| **46884237634** | **6433ff2** | **workflow_dispatch** | **all four jobs green**: build ✔ (runtime and full `npm audit` 0), image ✔ (Trivy clean), service-bus-smoke ✔ (6 passed), service-bus ✔ (**342 passed, nothing skipped; 93.54 / 89.14 / 93.51 / 95.34 %**, the same as the local run) |
+| 46883053174, 46883077231 | 387573b | push; workflow_dispatch | build ✔, service-bus-smoke ✔, service-bus ✔ (dispatch), **image ✘**: Trivy found 7 fixable high Alpine advisories in the base image (busybox, OpenSSL) published since 1 December. A real failure, not a flake; fixed in 07d5d9d |
+| 46884216561 | 07d5d9d | push | build ✔ (336 passed, the 6 Service Bus tests skipped as designed in this job), image ✔ (build, `smoke-image.sh`, Trivy clean), service-bus-smoke ✔ (6 passed), service-bus not run (push) |
+| **46884237634** | **07d5d9d** | **workflow_dispatch** | **all four jobs green**: build ✔ (runtime and full `npm audit` 0), image ✔ (Trivy clean), service-bus-smoke ✔ (6 passed), service-bus ✔ (**342 passed, nothing skipped; 93.54 / 89.14 / 93.51 / 95.34 %**, the same as the local run) |
 
-6433ff2 is the last commit that changes code, the image or tests; later commits change documents only.
+07d5d9d is the last commit that changes code, the image or tests; later commits change documents only.
 
 ## Labels in older documents
 
@@ -194,7 +194,7 @@ The final benchmark session (`bench-results/2026-12-02-final/`) found TS main's 
 the in-memory secret store used when Key Vault is off (`AZURE_VAULT_ENABLED=false`: local runs, tests and the
 benchmarks). With versioned secrets every created subscription stores its own HMAC secret, and the stub kept every one
 for the life of the process (about 0.5 KiB each). Parity's stub, like Java's, holds one shared secret. Key Vault
-deployments were not affected. Fixed in b1c6f2f: the stub holds at most 10,000 secrets and drops the least recently
+deployments were not affected. Fixed in 6206e2f: the stub holds at most 10,000 secrets and drops the least recently
 used; a unit test covers it. Tests 343 (335 run, 8 skipped by configuration); lint, type check and format clean. A
 repeat soak (`create-soak-fix`) is flat at 86–88 MiB over 10 runs.
 

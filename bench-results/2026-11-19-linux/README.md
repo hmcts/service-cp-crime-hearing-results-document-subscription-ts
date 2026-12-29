@@ -1,7 +1,7 @@
 # 2026-11-19, Linux: throughput, start-up, memory and document-download memory
 
 Summarised in [BENCHMARKS.md](../../BENCHMARKS.md). These runs replace the stopped 2026-11-18 run, which was taken at
-ec9047d (`../superseded-2026-11-18-6e5f6c5/`, not to be used).
+f0857b0 (`../superseded-2026-11-18-6e5f6c5/`, not to be used).
 
 ## Machine
 
@@ -27,7 +27,7 @@ is the bottleneck.
 
 | | Commit | Image |
 |---|---|---|
-| TS | c694f07 (`companion-review-fixes`) | `hrds-ts:latest`, `sha256:ddc8f599f6e0…`, Node 22.23.5. A build from `git archive c694f07` gives the same image ID. |
+| TS | b60532f (`companion-review-fixes`) | `hrds-ts:latest`, `sha256:ddc8f599f6e0…`, Node 22.23.5. A build from `git archive b60532f` gives the same image ID. |
 | Java fixed | c8b083f + `java-fix/pooled-clients.patch` (branch `fix/pooled-clients`, b55ecc9) | `hrds-java:fixed`, `sha256:b4c8ef30acc5…`, OpenJDK 25 |
 
 ## Commands

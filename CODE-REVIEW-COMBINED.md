@@ -3,7 +3,7 @@
 > **1 Dec 2026:** `code-review` was merged into `main`, so `main` is now this version. The like-for-like port is on the `parity` branch (= `companion-review-fixes`), and the previous `main` is tagged `pre-review-main`.
 >
 > **Labels below.** This page was written before the merge. In its tables and figures, **`main` means the
-> like-for-like port (9cbeb4d, image `hrds-ts:latest`), now `parity`**, and `code-review` means what is now `main`.
+> like-for-like port (3d10720, image `hrds-ts:latest`), now `parity`**, and `code-review` means what is now `main`.
 > The `main-latest.txt` file in `parity-results/20261201-code-review/` is that like-for-like port's run.
 >
 > **2 Dec 2026:** the 1 December review's two findings are fixed on `review-dec02`, fast-forwarded into `main`:
@@ -14,11 +14,11 @@ Branch `code-review`. The COE02 evaluation compares the TypeScript port of the J
 
 | | Branch | What it is |
 |---|---|---|
-| Without the code review | `parity`, `main` until 1 Dec (9cbeb4d; image `hrds-ts:latest`, the same `src` at c694f07) | The like-for-like parity port: matches the Java service byte for byte where a client, the database, the queues, the audit stream or the dashboards can see it |
+| Without the code review | `parity`, `main` until 1 Dec (3d10720; image `hrds-ts:latest`, the same `src` at b60532f) | The like-for-like parity port: matches the Java service byte for byte where a client, the database, the queues, the audit stream or the dashboards can see it |
 | **With the code review** | **`code-review`**, `main` from 1 Dec (image `hrds-ts:code-review`) | **Every code-review change, the 19 November review and the MS05 review counted as one combined review** |
 
 `code-review` is `idiomatic` (70ffd53: the 19 Nov review's parity-breaking items, [IDIOMATIC.md](IDIOMATIC.md))
-with every change of `ms05-review` (20ae6b8: the MS05 review applied to `main`, [MS05-REVIEW.md](MS05-REVIEW.md))
+with every change of `ms05-review` (0af9a0a: the MS05 review applied to `main`, [MS05-REVIEW.md](MS05-REVIEW.md))
 brought across, and the open item IDIOMATIC.md left (the KQL rewrite) done. `main`, `idiomatic` and `ms05-review`
 are unchanged. Work done on 1 December 2026; every figure below was measured that day in one session on the
 local stack unless it says otherwise.
@@ -39,12 +39,12 @@ verification for the audit broker. Not yet benchmarked (BENCHMARKS.md, "Code-rev
    `src/uuid.ts`), which `idiomatic` replaced with `src/modules/` and `src/platform/`, so a merge gives
    modify/delete conflicts on 14 deleted files and content conflicts in most of the rest it touches. Where `idiomatic` already did what an
    MS05 commit does, the commit was not re-applied (table below).
-3. `ms05-review` was then merged (23dbcfa) for its evidence and documents (MS05-REVIEW.md, `parity-results/20261130-ms05/`,
+3. `ms05-review` was then merged (2f4028b) for its evidence and documents (MS05-REVIEW.md, `parity-results/20261130-ms05/`,
    `bench-results/2026-11-30-ms05/`, the BENCHMARKS and README text). Every source and test conflict in that merge is
    resolved to this branch's side, since its code was already brought across in step 2. The branch therefore
    contains `ms05-review` in its history, and `git diff ms05-review code-review` shows only idiomatic's and
    this branch's own changes.
-4. The KQL queries rewritten (977365b); README, BENCHMARKS and this file brought up to date; CI run on the branch.
+4. The KQL queries rewritten (dcefd25); README, BENCHMARKS and this file brought up to date; CI run on the branch.
 
 ## What "with the code review" contains
 
@@ -56,45 +56,45 @@ assertions, shutdown, secret clean-up and others) were already applied on `main`
 
 | 19 Nov item | Change | Commit |
 |---|---|---|
-| 3 | Module layout: `src/modules/{subscriptions,notifications,documents,actuator}`, `src/platform/{http,db,servicebus,audit,auth,secrets}`; `app.ts` wiring only | 642a47d |
-| 13, 8 | `validation.ts` and `email.ts` replaced by TypeBox schemas validated by Fastify's Ajv; types are `Static<>` of the schemas; no type coercion; ajv-formats `email` and `date` | 642a47d |
-| 6 | `time.ts` (Jackson's `InstantDeserializer`) removed: `timestamp` is RFC 3339 `date-time`, normalised to UTC with milliseconds | 642a47d |
-| 7 | `uuid.ts` (`UUID.fromString`) removed: canonical 8-4-4-4-12 UUIDs only; `X-Correlation-Id` checked in the tracing hook, an empty one is absent | 642a47d |
-| 5, 16 | Java exception names removed: `AppError` subclasses carry status and code; every 500 is `Internal server error`; Material's answers never passed on | 642a47d |
-| 9, 14 | Structured log events (`event`, `component`, fields) instead of Java's message text; no number-text re-parse of JSON bodies | 642a47d |
-| 9 | The KQL log-line contract test replaced by `test/integration/log-events.test.ts` | 642a47d, 1605925 |
-| 20 | Retry categories: permanent failures (unknown event type, no custody details, no HMAC key, any 4xx but 404/408/429, unreadable JSON) dead-lettered at once | 642a47d |
-| 32 | HTTP client buffers only what it needs; a chunked Material document is streamed chunked | 642a47d |
-| — | Other Java-mimicking code tidied (Spring's 415/400/413 texts, actuator content type, `Accept` header, redirect limit, hand-ordered DTOs, `src/generated` replaced by an OpenAPI contract test) | 642a47d, 1605925 |
+| 3 | Module layout: `src/modules/{subscriptions,notifications,documents,actuator}`, `src/platform/{http,db,servicebus,audit,auth,secrets}`; `app.ts` wiring only | 66af093 |
+| 13, 8 | `validation.ts` and `email.ts` replaced by TypeBox schemas validated by Fastify's Ajv; types are `Static<>` of the schemas; no type coercion; ajv-formats `email` and `date` | 66af093 |
+| 6 | `time.ts` (Jackson's `InstantDeserializer`) removed: `timestamp` is RFC 3339 `date-time`, normalised to UTC with milliseconds | 66af093 |
+| 7 | `uuid.ts` (`UUID.fromString`) removed: canonical 8-4-4-4-12 UUIDs only; `X-Correlation-Id` checked in the tracing hook, an empty one is absent | 66af093 |
+| 5, 16 | Java exception names removed: `AppError` subclasses carry status and code; every 500 is `Internal server error`; Material's answers never passed on | 66af093 |
+| 9, 14 | Structured log events (`event`, `component`, fields) instead of Java's message text; no number-text re-parse of JSON bodies | 66af093 |
+| 9 | The KQL log-line contract test replaced by `test/integration/log-events.test.ts` | 66af093, 1605925 |
+| 20 | Retry categories: permanent failures (unknown event type, no custody details, no HMAC key, any 4xx but 404/408/429, unreadable JSON) dead-lettered at once | 66af093 |
+| 32 | HTTP client buffers only what it needs; a chunked Material document is streamed chunked | 66af093 |
+| — | Other Java-mimicking code tidied (Spring's 415/400/413 texts, actuator content type, `Accept` header, redirect limit, hand-ordered DTOs, `src/generated` replaced by an OpenAPI contract test) | 66af093, 1605925 |
 
 ### From the MS05 review (30 November), brought across
 
 | MS05 item | Change on `code-review` | Commit | On `ms05-review` |
 |---|---|---|---|
-| 3a TLS: broker host name not verified | `checkServerIdentity` no longer overridden; Node's default host check. Tests: a matching certificate connects; a trusted certificate for `other-host` and a connection by IP are refused | ce916fe | b758e1e |
-| 3b F01: blocking audit answers 403 after a committed write | With `AUDIT_BLOCK_ON_FAILURE=true` a write (create, update, rotate, delete) sends its RESPONSE audit message inside its transaction, before the commit; a failure rolls the write back and answers 403 `{"error":"forbidden","message":"Audit failure"}`; a write that fails after the message sends a second RESPONSE with the real status | 6e30dcf | 0f21744 |
-| 3d Non-idempotent retries | The inbound document id is a v5 UUID of event id and material id, inserted with `ON CONFLICT DO NOTHING`; a retry stores one mapping and re-sends byte-identical notifications | 035e210 | 739c8c2 (first half) |
-| 2 Service Bus outside the PR gate | Job `service-bus-smoke` (emulator alone, `stack/servicebus.sh`, `TEST_REQUIRE=service-bus`) on every pull request and push | 07f7f31 | 065fb75 |
-| — Stack scripts leave anonymous volumes | `docker rm -fv` in `stack/up.sh`, `down.sh`, `artemis.sh`, `servicebus.sh` | 89ee665 | 03d83d3 |
-| — `format:check` failed on raw parity JSON | `parity-results` in `.prettierignore` | 494193e | a79750d |
-| 4 Sizing statements | README and BENCHMARKS state the same figures: `main` 100 Mi / 720 Mi, `idiomatic` 105 Mi / 230 Mi, `code-review` not yet measured | c70cd45 | 09e311c |
-| 1 No hosted CI evidence | CI runs on pushes to `code-review`; green run below | 0a521e6 | 09eab63 |
-| Load check counts short-lived processes | Already on `idiomatic` as 169d340, same change | — | dab3589 |
+| 3a TLS: broker host name not verified | `checkServerIdentity` no longer overridden; Node's default host check. Tests: a matching certificate connects; a trusted certificate for `other-host` and a connection by IP are refused | c74e675 | 7aab7f7 |
+| 3b F01: blocking audit answers 403 after a committed write | With `AUDIT_BLOCK_ON_FAILURE=true` a write (create, update, rotate, delete) sends its RESPONSE audit message inside its transaction, before the commit; a failure rolls the write back and answers 403 `{"error":"forbidden","message":"Audit failure"}`; a write that fails after the message sends a second RESPONSE with the real status | b6d1f38 | d7db116 |
+| 3d Non-idempotent retries | The inbound document id is a v5 UUID of event id and material id, inserted with `ON CONFLICT DO NOTHING`; a retry stores one mapping and re-sends byte-identical notifications | 52a3c4a | cd63ff9 (first half) |
+| 2 Service Bus outside the PR gate | Job `service-bus-smoke` (emulator alone, `stack/servicebus.sh`, `TEST_REQUIRE=service-bus`) on every pull request and push | 836573a | 5710a58 |
+| — Stack scripts leave anonymous volumes | `docker rm -fv` in `stack/up.sh`, `down.sh`, `artemis.sh`, `servicebus.sh` | c4a06c9 | 0e439e8 |
+| — `format:check` failed on raw parity JSON | `parity-results` in `.prettierignore` | 7d2fdd6 | aafb879 |
+| 4 Sizing statements | README and BENCHMARKS state the same figures: `main` 100 Mi / 720 Mi, `idiomatic` 105 Mi / 230 Mi, `code-review` not yet measured | 075b7f2 | 3391ef1 |
+| 1 No hosted CI evidence | CI runs on pushes to `code-review`; green run below | a2cd5bc | c16cb32 |
+| Load check counts short-lived processes | Already on `idiomatic` as 77ce68d, same change | — | 8aff5b2 |
 
 ### MS05 items `idiomatic` had already resolved differently (one solution kept)
 
 | MS05 item | `ms05-review`'s solution | Kept (from the 19 Nov review) | Why |
 |---|---|---|---|
-| 3c Generic error responses (625a3c0) | Hand-written messages in the parity layer: 5xx `An unexpected error occurred`, upstream 4xx `Upstream request failed: <status>`, `Malformed JSON request body`, `Invalid request body: <field> must be a <type>`, audit hook's reasons as `text/plain` `Audit failure` | `AppError` bodies with codes that follow the status; 5xx `Internal server error`; Material 404 → `404 Document content not found`, other Material failures → `502`; Fastify's and Ajv's messages (`body/eventTypes must be array`); JSON audit refusals | Both satisfy the finding (no Java types, exception, database or upstream text reaches a client); the 19 Nov solution is schema-driven and covers every route, so the MS05 messages would have been a second, parallel set |
-| 3d Canonical UUIDs, empty `X-Correlation-Id` absent (7670dc6) | A canonical-only `uuid.ts`; an invalid id on an audited route stays the audit hook's 403 `X-Correlation-Id is not a valid UUID` | Ajv `format: uuid` (RFC 4122 form) and the tracing hook: an invalid `X-Correlation-Id` is 400 on every route, before auth and audit | Same accept/refuse rule; one check, run first, instead of one per hook |
-| 3d ISO-8601 timestamps only (0e7ac8a) | Epoch seconds refused; Jackson's other leniencies (lower-case `t`/`z`, `24:00:00`, a leap second, `+00` offsets) kept; output identical to Java's | RFC 3339 `date-time` (offset required, real calendar dates): leap second and `24:00:00` refused, `+0100` accepted, output with milliseconds | Both refuse epoch seconds, which is the finding; the 19 Nov rule is the standard format rather than Jackson's |
-| 3d Dead-letter permanent failures at once (second half of 739c8c2) | `PermanentMessageError` for an event without `custodyEstablishmentDetails` only | `PermanentError` plus `isRetryable()`: no custody details, unknown event type, no HMAC key, no target URL, any 4xx but 404/408/429, unreadable JSON; logged `servicebus.message.dead_lettered` with `cause: "permanent"` | The 19 Nov rule is a superset |
+| 3c Generic error responses (cc9ccc9) | Hand-written messages in the parity layer: 5xx `An unexpected error occurred`, upstream 4xx `Upstream request failed: <status>`, `Malformed JSON request body`, `Invalid request body: <field> must be a <type>`, audit hook's reasons as `text/plain` `Audit failure` | `AppError` bodies with codes that follow the status; 5xx `Internal server error`; Material 404 → `404 Document content not found`, other Material failures → `502`; Fastify's and Ajv's messages (`body/eventTypes must be array`); JSON audit refusals | Both satisfy the finding (no Java types, exception, database or upstream text reaches a client); the 19 Nov solution is schema-driven and covers every route, so the MS05 messages would have been a second, parallel set |
+| 3d Canonical UUIDs, empty `X-Correlation-Id` absent (87aae4d) | A canonical-only `uuid.ts`; an invalid id on an audited route stays the audit hook's 403 `X-Correlation-Id is not a valid UUID` | Ajv `format: uuid` (RFC 4122 form) and the tracing hook: an invalid `X-Correlation-Id` is 400 on every route, before auth and audit | Same accept/refuse rule; one check, run first, instead of one per hook |
+| 3d ISO-8601 timestamps only (ed61134) | Epoch seconds refused; Jackson's other leniencies (lower-case `t`/`z`, `24:00:00`, a leap second, `+00` offsets) kept; output identical to Java's | RFC 3339 `date-time` (offset required, real calendar dates): leap second and `24:00:00` refused, `+0100` accepted, output with milliseconds | Both refuse epoch seconds, which is the finding; the 19 Nov rule is the standard format rather than Jackson's |
+| 3d Dead-letter permanent failures at once (second half of cd63ff9) | `PermanentMessageError` for an event without `custodyEstablishmentDetails` only | `PermanentError` plus `isRetryable()`: no custody details, unknown event type, no HMAC key, no target URL, any 4xx but 404/408/429, unreadable JSON; logged `servicebus.message.dead_lettered` with `cause: "permanent"` | The 19 Nov rule is a superset |
 
 ### IDIOMATIC.md's open items
 
 | Open item | Done? |
 |---|---|
-| The KQL alerts, charts and dashboards match Java's message text and find nothing from this branch | **Done** (977365b). `support/kql/` has all 26 queries of the Java repository's `support/` (3 alerts, 3 charts, 10 dashboard tiles, 10 log searches) rewritten on `LogJson.event` and fields, with IDIOMATIC.md's mapping. `test/unit/kql.test.ts` checks that every event, queue and component a query names is one the service logs (it fails if one is renamed). Two queries change meaning slightly, noted in their comments: the failure-count-6 alerts also fire on a permanent dead-letter, which never reaches a sixth try; "ResponseStatusException" counts are now `http.request.rejected` (4xx, warn) plus `http.request.failed` (5xx, error). Not run against Log Analytics: no workspace is available here. The Java repository and the Terraform dashboard and alert repositories are not changed |
+| The KQL alerts, charts and dashboards match Java's message text and find nothing from this branch | **Done** (dcefd25). `support/kql/` has all 26 queries of the Java repository's `support/` (3 alerts, 3 charts, 10 dashboard tiles, 10 log searches) rewritten on `LogJson.event` and fields, with IDIOMATIC.md's mapping. `test/unit/kql.test.ts` checks that every event, queue and component a query names is one the service logs (it fails if one is renamed). Two queries change meaning slightly, noted in their comments: the failure-count-6 alerts also fire on a permanent dead-letter, which never reaches a sixth try; "ResponseStatusException" counts are now `http.request.rejected` (4xx, warn) plus `http.request.failed` (5xx, error). Not run against Log Analytics: no workspace is available here. The Java repository and the Terraform dashboard and alert repositories are not changed |
 | Enforced token validation (`AUTH_MODE=ENFORCE`) not compared with Java | Not done: the Java service needs a real Entra tenant to enforce; the TS tests cover it with a local key set, as on every branch |
 | 25 MiB chunked document-memory case skipped | Not done: a benchmark, left for the quiet benchmark session (BENCHMARKS.md has the commands) |
 | `MATERIAL_DOCUMENT_MAX_BYTES` on a chunked document cuts the stream off part way | Kept as documented: the length is not known before streaming starts; the parity port's 500-before-sending needs the whole document in memory, which is what streaming removed |
@@ -212,7 +212,7 @@ Lines counted with `scripts/count-lines.ts` (code lines: no blanks or comments; 
 
 | | `main` | `idiomatic` | `ms05-review` | `code-review` |
 |---|---|---|---|---|
-| Commit | 9cbeb4d | 70ffd53 | 20ae6b8 | this branch |
+| Commit | 3d10720 | 70ffd53 | 0af9a0a | this branch |
 | Tests, all passing, none skipped | 280 | 285 | 295 | **322** |
 | Unit / integration | 127 / 153 | 123 / 162 | 126 / 169 | 153 / 169 (unit includes 28 KQL checks) |
 | Test files | 15 | 17 | 15 | 18 |
@@ -229,7 +229,7 @@ is from this session (`coverage-code-review.log`). Java: 3,060 lines of producti
 service) and the name-based document id.
 
 Also run on `code-review`: `npm run typecheck`, `npm run lint`, `npm run format:check` (clean);
-`npm audit --omit=dev --audit-level=high` (0 vulnerabilities; the full `npm audit` also 0 after 51adf35 updated
+`npm audit --omit=dev --audit-level=high` (0 vulnerabilities; the full `npm audit` also 0 after 3f35747 updated
 eslint and typescript-eslint's dependencies, development tools only); `npm run build`; `docker build -t hrds-ts:code-review .`
 (`sha256:57a6380cd18f...`) and `scripts/smoke-image.sh hrds-ts:code-review` (healthy; event types, create and read back,
 audited over TLS with host verification). Generated-type drift: this branch has no `src/generated` (the 19 Nov review
@@ -239,17 +239,17 @@ and passes.
 
 ## CI
 
-The workflow runs on pull requests and, on this branch only, on pushes to `main` and `code-review` (0a521e6); the
+The workflow runs on pull requests and, on this branch only, on pushes to `main` and `code-review` (a2cd5bc); the
 full `service-bus` job runs on the schedule and on `workflow_dispatch`.
 
 | Run | Commit | Event | Jobs |
 |---|---|---|---|
-| 46616760034 | 0a521e6 | push, 1 Dec | build ✔ (316 passed, the 6 Service Bus tests skipped as designed in this job; 92.68% lines), image ✔ (build, `smoke-image.sh`, Trivy), service-bus-smoke ✔ (6 passed), service-bus not run (push) |
-| 46616810080 | 0a521e6 | workflow_dispatch, 1 Dec | all four green; the build job's report-only full `npm audit` listed 10 advisories in development tools (1 critical, cross-spawn), fixed in 51adf35 |
-| 46617955345 | 51adf35 | push, 1 Dec | build ✔, image ✔, service-bus-smoke ✔, service-bus not run (push) |
-| **46617968915** | **51adf35** | **workflow_dispatch, 1 Dec** | **all four jobs green**: build ✔ (runtime and full `npm audit` both 0 vulnerabilities; typecheck, lint, format; 316 passed, 6 Service Bus skipped as designed; 92.68% lines), image ✔ (build, `smoke-image.sh`, Trivy), service-bus-smoke ✔ (6 passed), service-bus ✔ (**322 passed, nothing skipped; 92.93 / 88.24 / 92.45 / 94.73%**, the same as the local run) |
+| 46616760034 | a2cd5bc | push, 1 Dec | build ✔ (316 passed, the 6 Service Bus tests skipped as designed in this job; 92.68% lines), image ✔ (build, `smoke-image.sh`, Trivy), service-bus-smoke ✔ (6 passed), service-bus not run (push) |
+| 46616810080 | a2cd5bc | workflow_dispatch, 1 Dec | all four green; the build job's report-only full `npm audit` listed 10 advisories in development tools (1 critical, cross-spawn), fixed in 3f35747 |
+| 46617955345 | 3f35747 | push, 1 Dec | build ✔, image ✔, service-bus-smoke ✔, service-bus not run (push) |
+| **46617968915** | **3f35747** | **workflow_dispatch, 1 Dec** | **all four jobs green**: build ✔ (runtime and full `npm audit` both 0 vulnerabilities; typecheck, lint, format; 316 passed, 6 Service Bus skipped as designed; 92.68% lines), image ✔ (build, `smoke-image.sh`, Trivy), service-bus-smoke ✔ (6 passed), service-bus ✔ (**322 passed, nothing skipped; 92.93 / 88.24 / 92.45 / 94.73%**, the same as the local run) |
 
-51adf35 is the last commit that changes code, dependencies, tests, the workflow or the stack scripts; the commits
+3f35747 is the last commit that changes code, dependencies, tests, the workflow or the stack scripts; the commits
 after it change documents only.
 
 ## Not done

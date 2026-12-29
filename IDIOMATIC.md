@@ -1,6 +1,6 @@
 # The idiomatic variant
 
-Branch `idiomatic`, from `companion-review-fixes` at 9cbeb4d (code at c694f07). This is the service
+Branch `idiomatic`, from `companion-review-fixes` at 3d10720 (code at b60532f). This is the service
 written as a TypeScript team would write it once it no longer has to match the Java service byte for
 byte: the third review's parity-breaking items applied, and the other Java-mimicking code tidied.
 `companion-review-fixes` is unchanged and remains the port to run side by side with Java.
@@ -207,7 +207,7 @@ All with the whole stack (Postgres :5433, the Service Bus emulator, TLS Artemis,
 `TEST_ARTEMIS_HOST=localhost TEST_SERVICE_BUS=1 TEST_REQUIRE=certs,artemis,service-bus npm run coverage`
 (`bench-results/2026-11-20-idiomatic/coverage.log`):
 
-| | Parity port (c694f07) | Idiomatic |
+| | Parity port (b60532f) | Idiomatic |
 |---|---|---|
 | Test files | 15 | 17 (new: `test/unit/schemas.test.ts`, `test/integration/openapi-contract.test.ts`; `log-contract` became `log-events`) |
 | Tests | 280, 0 skipped | 285, 0 skipped |
@@ -339,7 +339,7 @@ Counted with `scripts/count-lines.ts` (code lines: not blank, not comments; phys
 brackets). Java from CODE-COMPARISON.md (c8b083f). The parity port's `src/generated/api.ts` (630
 lines) is left out, as Java's generated code is.
 
-| | Java | Parity TS (c694f07) | Idiomatic TS | Idiomatic − parity |
+| | Java | Parity TS (b60532f) | Idiomatic TS | Idiomatic − parity |
 |---|---|---|---|---|
 | Production code | 3,060 (84 files) | 3,515 (44 files) | 2,994 (41 files) | −521 (−14.8%) |
 | Unit and integration tests | 6,696 (94 files) | 2,987 (15 files) | 3,333 (17 files) | +346 |

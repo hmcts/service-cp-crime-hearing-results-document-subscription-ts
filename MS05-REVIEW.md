@@ -1,18 +1,18 @@
 # MS05 code review: what was done
 
 > **Branch labels.** Written on 30 November 2026, when `main` was the like-for-like port. Throughout this page
-> `main` means that port at 9cbeb4d, now the **`parity`** branch (tagged `pre-review-main`). Today's `main` is the
+> `main` means that port at 3d10720, now the **`parity`** branch (tagged `pre-review-main`). Today's `main` is the
 > reviewed port: [CODE-REVIEW-COMBINED.md](CODE-REVIEW-COMBINED.md) and [REVIEW-DEC02.md](REVIEW-DEC02.md).
 
 Review: `reviews/ms05/MS05-typescript-medium-poc-code-review.md` (23 November 2026), written against
-`9cbeb4d` (`main`). This branch, `ms05-review`, is `main` with every actionable item applied, so the reports can
+`3d10720` (`main`). This branch, `ms05-review`, is `main` with every actionable item applied, so the reports can
 show the port without the review (`main`, the like-for-like parity port, unchanged) and with it (`ms05-review`).
 Work done on 30 November 2026.
 
 | | `main` | `ms05-review` |
 |---|---|---|
-| Commit | 9cbeb4d | see `git log main..ms05-review` (commits listed below) |
-| Image | `hrds-ts:latest` (c694f07, the same `src`) | `hrds-ts:ms05` (`sha256:5128e97c9aba…`) |
+| Commit | 3d10720 | see `git log main..ms05-review` (commits listed below) |
+| Image | `hrds-ts:latest` (b60532f, the same `src`) | `hrds-ts:ms05` (`sha256:5128e97c9aba…`) |
 | Java parity | 56/56 | 47/56 (the 9 differences are intended; below) |
 
 ## Findings and what was done
@@ -20,16 +20,16 @@ Work done on 30 November 2026.
 | # | Review item | What was done | Commit | Evidence | Java parity |
 |---|---|---|---|---|---|
 | 1 | Medium: no hosted CI evidence | Checked the Actions history (it existed; see "Response to the review"), then ran the whole workflow on this branch | — | Run 46476483051 and the final run below | none |
-| 2 | Low: Service Bus outside the PR gate | New job `service-bus-smoke` on every pull request and push: the emulator alone (`stack/servicebus.sh`) and `test/integration/service-bus.test.ts` with `TEST_REQUIRE=service-bus`. The full suite stays in the scheduled job | 065fb75 | 6 tests in CI: raw AMQP body and envelope, retry with failure count and delay, dead-letter after the last try and on a permanent failure, 404 retry logging, dead-letter purge | none |
-| 3a | TLS: broker host name not verified | `checkServerIdentity` is no longer overridden; Node's default host check applies | b758e1e | `audit-sender.test.ts`: a matching certificate connects and sends; a certificate from the same trusted CA for `other-host` is refused (`Host: localhost. is not in the cert's altnames`); a connection by IP to a certificate without that IP is refused. `scripts/smoke-image.sh hrds-ts:ms05` and the parity run audit through `localhost` / `hrds-artemis`, which the stack certificate names | Java accepts all three (`verifyHost=false`) |
-| 3b | F01: a committed write answered 403 with blocking audit | With `AUDIT_BLOCK_ON_FAILURE=true` a write sends its RESPONSE audit message inside its transaction, just before the commit; a failure throws `AuditFailure`, rolls the write back and answers 403 `Audit failure` | 0f21744 | `subscriptions.test.ts`, "a failed RESPONSE audit message on a write": create, update, rotate and delete each answer 403 with nothing changed (no rows, no secret written, the old secret kept), and the retry succeeds; one RESPONSE per write when the broker accepts it; a write that fails after its RESPONSE message sends a second one with the real status | Behaviour change, below |
-| 3c | Error responses preserve internal Java details | Generic messages to the client, details in the log | 625a3c0 | 9 parity cases (below); `subscriptions.test.ts` "logs the detail of a 500 and answers with a generic message"; unit test for an upstream 4xx | 9 cases differ |
-| 3d | Non-idempotent retries | The inbound document id is a v5 UUID of event id and material id, inserted with `ON CONFLICT DO NOTHING`; an event without `custodyEstablishmentDetails` is a `PermanentMessageError`, dead-lettered on its first attempt | 739c8c2 | `notifications.test.ts`: processing an event twice gives one mapping and byte-identical notifications; the custody failure looks nothing up and stores nothing. Emulator test: a permanent failure is dead-lettered after one call. Queue flow against the running image (below) | Differs, below |
-| 3d | Java-compatible UUID edge cases | Canonical 8-4-4-4-12 UUIDs only (path ids, `X-Correlation-Id`, `azp`); an empty `X-Correlation-Id` is treated as absent | 7670dc6 | Unit and integration tests; probes against Java (below) | Differs, below |
-| 3d | Java-compatible timestamp edge cases | An event `timestamp` must be an ISO-8601 string; epoch seconds (number or numeric string) are a 400 | 0e7ac8a | Unit and integration tests; probes against Java (below) | Differs, below |
+| 2 | Low: Service Bus outside the PR gate | New job `service-bus-smoke` on every pull request and push: the emulator alone (`stack/servicebus.sh`) and `test/integration/service-bus.test.ts` with `TEST_REQUIRE=service-bus`. The full suite stays in the scheduled job | 5710a58 | 6 tests in CI: raw AMQP body and envelope, retry with failure count and delay, dead-letter after the last try and on a permanent failure, 404 retry logging, dead-letter purge | none |
+| 3a | TLS: broker host name not verified | `checkServerIdentity` is no longer overridden; Node's default host check applies | 7aab7f7 | `audit-sender.test.ts`: a matching certificate connects and sends; a certificate from the same trusted CA for `other-host` is refused (`Host: localhost. is not in the cert's altnames`); a connection by IP to a certificate without that IP is refused. `scripts/smoke-image.sh hrds-ts:ms05` and the parity run audit through `localhost` / `hrds-artemis`, which the stack certificate names | Java accepts all three (`verifyHost=false`) |
+| 3b | F01: a committed write answered 403 with blocking audit | With `AUDIT_BLOCK_ON_FAILURE=true` a write sends its RESPONSE audit message inside its transaction, just before the commit; a failure throws `AuditFailure`, rolls the write back and answers 403 `Audit failure` | d7db116 | `subscriptions.test.ts`, "a failed RESPONSE audit message on a write": create, update, rotate and delete each answer 403 with nothing changed (no rows, no secret written, the old secret kept), and the retry succeeds; one RESPONSE per write when the broker accepts it; a write that fails after its RESPONSE message sends a second one with the real status | Behaviour change, below |
+| 3c | Error responses preserve internal Java details | Generic messages to the client, details in the log | cc9ccc9 | 9 parity cases (below); `subscriptions.test.ts` "logs the detail of a 500 and answers with a generic message"; unit test for an upstream 4xx | 9 cases differ |
+| 3d | Non-idempotent retries | The inbound document id is a v5 UUID of event id and material id, inserted with `ON CONFLICT DO NOTHING`; an event without `custodyEstablishmentDetails` is a `PermanentMessageError`, dead-lettered on its first attempt | cd63ff9 | `notifications.test.ts`: processing an event twice gives one mapping and byte-identical notifications; the custody failure looks nothing up and stores nothing. Emulator test: a permanent failure is dead-lettered after one call. Queue flow against the running image (below) | Differs, below |
+| 3d | Java-compatible UUID edge cases | Canonical 8-4-4-4-12 UUIDs only (path ids, `X-Correlation-Id`, `azp`); an empty `X-Correlation-Id` is treated as absent | 87aae4d | Unit and integration tests; probes against Java (below) | Differs, below |
+| 3d | Java-compatible timestamp edge cases | An event `timestamp` must be an ISO-8601 string; epoch seconds (number or numeric string) are a 400 | ed61134 | Unit and integration tests; probes against Java (below) | Differs, below |
 | 4 | Challenged: 128 MiB sizing superseded | README and BENCHMARKS now both state 100 Mi request / 720 Mi limit for TS (768 Mi / 1,344 Mi Java), with the declared-length case (about 230 Mi) | the commit adding this file | BENCHMARKS.md "Sizing"; no other 128 MiB statement exists in the repository | n/a |
 
-Also: parity and queue-flow results committed in `parity-results/20261130-ms05/` (e4a636a).
+Also: parity and queue-flow results committed in `parity-results/20261130-ms05/` (68856e1).
 
 ### 3b in detail: blocking audit and committed writes
 
@@ -124,14 +124,14 @@ only, as on `main`), `build`, `docker build -t hrds-ts:ms05 .` and `scripts/smok
 
 | Run | Commit | Event | Jobs |
 |---|---|---|---|
-| 45451198640 | 9cbeb4d | push, 24 Nov | build ✔ (275 passed, 5 Service Bus skipped; 93.34% lines), image ✔ (smoke and Trivy), service-bus skipped (push) |
-| 45606200697 | 9cbeb4d | schedule, 25 Nov | service-bus ✔ |
-| 45810031043 | 9cbeb4d | schedule, 26 Nov | service-bus ✔ |
-| 45989028847 | 9cbeb4d | schedule, 27 Nov | service-bus ✔ |
-| 46415522564 | 9cbeb4d | schedule, 30 Nov | service-bus ✔ (280 passed, nothing skipped; 94.9% lines) |
-| 46476483051 | 065fb75 (`ms05-review`) | workflow_dispatch, 30 Nov | build ✔ (289 passed, 6 Service Bus skipped), image ✔, service-bus-smoke ✔ (6 passed), service-bus ✔ (295 passed, nothing skipped) |
-| 46478271599 | 03d83d3 (`ms05-review`) | workflow_dispatch, 30 Nov | build ✘ (`format:check` on the raw JSON in `parity-results/`; fixed in a79750d by adding it to `.prettierignore`), image ✔, service-bus-smoke ✔, service-bus ✔ |
-| 46479088269 | a79750d (`ms05-review`, last code, workflow or stack change) | workflow_dispatch, 30 Nov | build ✔ (289 passed, 6 Service Bus skipped; 93.38% lines), image ✔, service-bus-smoke ✔, service-bus ✔ (295 passed, nothing skipped; 95.03% lines) |
+| 45451198640 | 3d10720 | push, 24 Nov | build ✔ (275 passed, 5 Service Bus skipped; 93.34% lines), image ✔ (smoke and Trivy), service-bus skipped (push) |
+| 45606200697 | 3d10720 | schedule, 25 Nov | service-bus ✔ |
+| 45810031043 | 3d10720 | schedule, 26 Nov | service-bus ✔ |
+| 45989028847 | 3d10720 | schedule, 27 Nov | service-bus ✔ |
+| 46415522564 | 3d10720 | schedule, 30 Nov | service-bus ✔ (280 passed, nothing skipped; 94.9% lines) |
+| 46476483051 | 5710a58 (`ms05-review`) | workflow_dispatch, 30 Nov | build ✔ (289 passed, 6 Service Bus skipped), image ✔, service-bus-smoke ✔ (6 passed), service-bus ✔ (295 passed, nothing skipped) |
+| 46478271599 | 0e439e8 (`ms05-review`) | workflow_dispatch, 30 Nov | build ✘ (`format:check` on the raw JSON in `parity-results/`; fixed in aafb879 by adding it to `.prettierignore`), image ✔, service-bus-smoke ✔, service-bus ✔ |
+| 46479088269 | aafb879 (`ms05-review`, last code, workflow or stack change) | workflow_dispatch, 30 Nov | build ✔ (289 passed, 6 Service Bus skipped; 93.38% lines), image ✔, service-bus-smoke ✔, service-bus ✔ (295 passed, nothing skipped; 95.03% lines) |
 
 On a scheduled run only `service-bus` runs (`build` and `image` are `if: github.event_name != 'schedule'`); on a
 push only `build` and `image` ran before this branch. The workflow runs on pushes to `main` and on pull requests,
@@ -140,9 +140,9 @@ so `ms05-review` is exercised by `workflow_dispatch` (all four jobs) until it is
 ## Response to the review
 
 - **"GitHub reports zero Actions runs for this repository" is not accurate, and is now stale.** A run existed
-  before the review (9 Nov, push of 48d5188, green). There was no run for 9cbeb4d on 23 Nov because the workflow runs
-  on pushes to `main`, and `main` was fast-forwarded to 9cbeb4d on 24 Nov; that push ran build and image green
-  (45451198640). The Service Bus job has since run green on 9cbeb4d on every scheduled night, 25, 26, 27 and 30
+  before the review (9 Nov, push of 8620a9b, green). There was no run for 3d10720 on 23 Nov because the workflow runs
+  on pushes to `main`, and `main` was fast-forwarded to 3d10720 on 24 Nov; that push ran build and image green
+  (45451198640). The Service Bus job has since run green on 3d10720 on every scheduled night, 25, 26, 27 and 30
   Nov, with all 280 tests and nothing skipped. "Hosted assurance was missing" was true of the reviewed SHA on
   23 Nov only.
 - **"The five Service Bus integration tests run only in the scheduled/manual job"** was right; they now also run
